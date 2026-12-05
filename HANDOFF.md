@@ -1,6 +1,6 @@
 # GitHub Discover · Part 4 精简交接
 
-更新：2026-12-05。Part 4 收藏已完成，版本 **0.2.0**。使用说明见 README.md，数据结构与边界见 ARCHITECTURE.md。
+更新：2026-12-05。Part 4 收藏已完成，版本 **0.1.1**。使用说明见 README.md，数据结构与边界见 ARCHITECTURE.md。
 
 ## 接手必读
 
@@ -25,7 +25,7 @@
 | `shared/favorites.js` | 收藏键、快照校验、时间排序、显式添加与重复保护 |
 | `popup/popup.html/css/js` | 三 Tab、收藏按钮、独立空状态、快照时间、离线显示、跨窗口同步 |
 | `tests/favorites.test.js` | 7 项收藏数据与存储行为测试 |
-| `manifest.json` / `package.json` | 版本 0.2.0，无新增权限/依赖 |
+| `manifest.json` / `package.json` | 版本 0.1.1，无新增权限/依赖 |
 | `README.md` / `ARCHITECTURE.md` / `HANDOFF.md` | 使用、数据协议、身份取舍与后续交接 |
 
 ## 数据协议与约束
@@ -62,6 +62,6 @@
 
 ## 加载与新会话起点
 
-`chrome://extensions` → 重新加载 GitHub Discover → 确认 **0.2.0** → 打开工具栏弹窗。无需卸载，本地缓存、偏好、反馈与收藏保留。
+`chrome://extensions` → 重新加载 GitHub Discover → 确认 **0.1.1** → 打开工具栏弹窗。无需卸载，本地缓存、偏好、反馈与收藏保留。
 
 新会话可发送：**继续开发 GitHub Discover。先阅读 HANDOFF.md、ARCHITECTURE.md 并检查 git status。Part 4 收藏已完成，下一阶段优先刷新频率设置。仅修改本项目，保留 README 顶部原文、未提交工作、420px 弹窗与高度适配、原始缓存和热门趋势顺序。收藏独立于推荐过滤；Token、页面注入可后置。完成后运行 npm test、npm run check，并验证实际工具栏弹窗。**
