@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "GitHub Discover",
-  "version": "0.3.0",
+  "version": "0.2.0",
   "description": "发现 GitHub 每日趋势项目，按语言和关键词本地推荐，支持缓存与离线浏览。",
   "options_ui": { "page": "options/options.html", "open_in_tab": true },
   "minimum_chrome_version": "116",

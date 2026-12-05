@@ -3,6 +3,7 @@ import { PREFERENCES_KEY, normalizePreferences, hasPreferences } from '../shared
 import { rankRepositories } from '../shared/recommendation.js';
 import { INTERESTS, ONBOARDING_KEY, PREFERENCES_LOCK, normalizeOnboarding, shouldOnboard, initializeInterests } from '../shared/interests.js';
 import { FEEDBACK_PREFIX, feedbackKey, createFeedback, readFeedback } from '../shared/feedback.js';
+import { FAVORITES_PREFIX, favoriteKey, readFavorites, saveFavorite } from '../shared/favorites.js';
 
 const $ = selector => document.querySelector(selector);
 // 小屏幕下适配浏览器实际允许的高度；忽略 Chrome 测量根节点前的极小临时视口。
@@ -33,6 +34,33 @@ let onboarding = null;
 let feedbackStore = {};
 let feedbackBusy = false;
 let lastHidden = null;
+let favoritesStore = {};
+const favoritePending = new Set();
+
+async function changeFavorite(repo, remove) {
+  const key = favoriteKey(repo.fullName);
+  if (!localReady || !key || favoritePending.has(key)) return;
+  const snapshotAt = state?.cache?.fetchedAt;
+  favoritePending.add(key);
+  $('#favorite-status').textContent = `${remove ? '正在取消收藏' : '正在收藏'} ${repo.fullName}…`;
+  updateView();
+  try {
+    await navigator.locks.request(key, async () => {
+      if (remove) {
+        await chrome.storage.local.remove(key);
+        delete favoritesStore[key];
+      } else {
+        favoritesStore[key] = await saveFavorite(chrome.storage.local, repo, snapshotAt);
+      }
+    });
+    $('#favorite-status').textContent = `${remove ? '已取消收藏' : '已收藏'} ${repo.fullName}。`;
+  } catch {
+    $('#favorite-status').textContent = `${remove ? '取消收藏' : '收藏'}失败，请重试。原有收藏状态已保留。`;
+  } finally {
+    favoritePending.delete(key);
+    updateView();
+  }
+}
 
 function renderPersonalization() {
   $('#onboarding').hidden = !localReady || activeTab !== 'recommended' || !shouldOnboard(onboarding, preferences);
@@ -140,10 +168,14 @@ function renderCards(cache) {
   // 仓库描述属于外部输入，只用 textContent 渲染；不要改成拼接 innerHTML。
   const fragment = document.createDocumentFragment();
   // 个性化只生成视图；热门趋势始终从原始缓存读取，不继承推荐排序或排除项。
-  const entries = activeTab === 'recommended'
-    ? rankRepositories(cache.repos, preferences, readFeedback(feedbackStore))
-    : cache.repos.map(repo => ({ repo, reasons: [] }));
-  entries.forEach(({ repo, reasons }, index) => {
+  const favorites = readFavorites(favoritesStore);
+  const savedKeys = new Set(favorites.map(record => favoriteKey(record.repo.fullName)));
+  const entries = activeTab === 'favorites'
+    ? favorites.map(record => ({ ...record, reasons: [] }))
+    : activeTab === 'recommended'
+      ? rankRepositories(cache?.repos || [], preferences, readFeedback(feedbackStore))
+      : (cache?.repos || []).map(repo => ({ repo, reasons: [] }));
+  entries.forEach(({ repo, reasons, snapshotAt, savedAt }, index) => {
     const card = ui.template.content.cloneNode(true);
     const find = selector => card.querySelector(selector);
     find('.repo-link').href = repo.url;
@@ -172,8 +204,20 @@ function renderCards(cache) {
     }
     const daily = find('.today-stars');
     daily.hidden = repo.todayStars === null;
-    daily.textContent = repo.todayStars === null ? '' : `今日 +${formatCount(repo.todayStars)}`;
-    daily.title = `GitHub 日榜显示的今日新增 Star：${repo.todayStars ?? '暂无'}`;
+    daily.textContent = repo.todayStars === null ? '' : `${savedAt ? '当时日增' : '今日'} +${formatCount(repo.todayStars)}`;
+    daily.title = `${savedAt ? '快照当日' : 'GitHub 日榜显示的今日'}新增 Star：${repo.todayStars ?? '暂无'}`;
+    const snapshot = find('.snapshot-time');
+    snapshot.hidden = !savedAt;
+    if (savedAt) snapshot.textContent = `收藏于 ${new Date(savedAt).toLocaleDateString('zh-CN')} · 数据时间 ${new Date(snapshotAt).toLocaleString('zh-CN', { hour12: false })}`;
+    const favorite = find('.favorite-repo');
+    const key = favoriteKey(repo.fullName);
+    const saved = savedKeys.has(key);
+    favorite.dataset.key = key;
+    favorite.textContent = saved ? '取消收藏' : '收藏';
+    favorite.setAttribute('aria-pressed', String(saved));
+    favorite.setAttribute('aria-label', `${saved ? '取消收藏' : '收藏'}：${repo.fullName}`);
+    favorite.disabled = !localReady || favoritePending.has(key);
+    favorite.addEventListener('click', () => changeFavorite(repo, saved));
     const hide = find('.hide-repo');
     hide.hidden = activeTab !== 'recommended';
     hide.disabled = !localReady || feedbackBusy;
@@ -185,8 +229,14 @@ function renderCards(cache) {
 }
 
 function updateView() {
-  if (state?.cache) renderCards(state.cache);
+  const focusedKey = document.activeElement?.dataset?.key;
+  renderCards(state?.cache);
   render();
+  if (focusedKey) {
+    const replacement = [...ui.list.querySelectorAll('.favorite-repo')].find(button => button.dataset.key === focusedKey);
+    if (replacement && !replacement.disabled) replacement.focus({ preventScroll: true });
+    else $('#favorite-status').focus({ preventScroll: true });
+  }
 }
 
 function selectTab(tab, focus = false) {
@@ -202,6 +252,7 @@ function selectTab(tab, focus = false) {
   $('#scroll-region').scrollTop = 0;
 }
 const tabs = [...document.querySelectorAll('[role="tab"]')];
+$('#discover-projects').addEventListener('click', () => selectTab($('#recommended-tab'), true));
 tabs.forEach((tab, index) => {
   tab.addEventListener('click', () => selectTab(tab));
   tab.addEventListener('keydown', event => {
@@ -243,29 +294,35 @@ function updateRefreshButton() {
 function render() {
   renderPersonalization();
   const cache = state?.cache;
-  ui.loading.hidden = Boolean(cache) || !busy;
-  ui.empty.hidden = Boolean(cache) || busy;
-  ui.list.hidden = !cache;
-  ui.list.setAttribute('aria-busy', String(busy));
-  const shownCount = cache ? ui.list.children.length : 0;
-  ui.count.textContent = cache ? String(shownCount) : '—';
+  const favorites = activeTab === 'favorites';
+  const available = favorites ? localReady : Boolean(cache);
+  ui.loading.hidden = favorites || Boolean(cache) || !busy;
+  ui.empty.hidden = favorites || Boolean(cache) || busy;
+  ui.list.hidden = !available;
+  ui.list.setAttribute('aria-busy', String(!favorites && busy));
+  const shownCount = available ? ui.list.children.length : 0;
+  ui.count.textContent = available ? String(shownCount) : '—';
+  $('#favorites-info').hidden = !favorites;
+  $('#favorites-empty').hidden = !favorites || !localReady || shownCount > 0;
+  ui.refresh.hidden = favorites;
   const recommended = activeTab === 'recommended';
   $('#recommendation-info').hidden = !recommended;
   $('#recommendation-hint').textContent = hasPreferences(preferences)
     ? '按兴趣排序 · 排除项已隐藏，同分保留来源顺序'
     : '设置兴趣，让更合口味的项目排在前面。';
-  $('#filtered-empty').hidden = !cache || shownCount > 0;
-  ui.end.hidden = !cache || shownCount === 0;
-  ui.list.setAttribute('aria-label', recommended ? '为你推荐的开源项目' : '热门开源项目');
+  $('#filtered-empty').hidden = !recommended || !cache || shownCount > 0;
+  ui.end.hidden = !available || shownCount === 0;
+  ui.end.textContent = favorites ? '已浏览全部收藏 · 按收藏时间排序' : '已浏览全部项目 · 明天再来发现';
+  ui.list.setAttribute('aria-label', favorites ? '本地收藏项目' : recommended ? '为你推荐的开源项目' : '热门开源项目');
   const fallback = cache?.source === 'search';
-  ui.source.textContent = fallback ? '近期热门项目' : 'GitHub 日榜';
-  ui.detail.textContent = fallback ? ' · 近 7 天新建' : ' · 全部语言';
+  ui.source.textContent = favorites ? '本地收藏' : fallback ? '近期热门项目' : 'GitHub 日榜';
+  ui.detail.textContent = favorites ? ' · 最近收藏优先' : fallback ? ' · 近 7 天新建' : ' · 全部语言';
   const since = new Date((cache?.fetchedAt || Date.now()) - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   ui.link.href = fallback
     ? `https://github.com/search?${new URLSearchParams({ q: `created:>=${since} stars:>0 archived:false fork:false`, type: 'repositories', s: 'stars', o: 'desc' })}`
     : TRENDING_URL;
-  const notes = [noticeOverride, state?.error, fallback ? cache.sourceNote : ''].filter(Boolean);
-  if (state?.stale && cache && !state?.error) notes.push(busy ? '缓存已过期，正在获取最新项目。' : '当前显示上次缓存，等待刷新。');
+  const notes = [noticeOverride, !favorites && state?.error, !favorites && fallback ? cache.sourceNote : ''].filter(Boolean);
+  if (!favorites && state?.stale && cache && !state?.error) notes.push(busy ? '缓存已过期，正在获取最新项目。' : '当前显示上次缓存，等待刷新。');
   $('#notice-detail').textContent = notes.join(' ');
   const summary = noticeOverride ? '遇到一点问题，查看详情'
     : state?.error ? (cache ? '更新未成功，仍可浏览上次项目' : '暂时无法连接 GitHub')
@@ -275,7 +332,12 @@ function render() {
   ui.notice.dataset.tone = noticeOverride || state?.error ? 'warning' : 'info';
   ui.notice.hidden = !notes.length;
   if (!notes.length) ui.notice.open = false;
-  if (cache) {
+  ui.time.title = '';
+  if (favorites) {
+    ui.time.textContent = localReady ? '已存本机 · 离线可用' : '正在读取本地收藏';
+    ui.dot.className = `status-dot${localReady ? ' fresh' : ''}`;
+    ui.link.href = 'https://github.com';
+  } else if (cache) {
     const timestamp = new Date(cache.fetchedAt).toLocaleString('zh-CN', {
       month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false
     });
@@ -294,7 +356,7 @@ function accept(next) {
   state = next;
   retryAt = next.retryAt || 0;
   // 仅新快照重建卡片；刷新状态和倒计时更新不打断当前阅读位置。
-  if (next.cache && (previous?.fetchedAt !== next.cache.fetchedAt || !ui.list.children.length)) renderCards(next.cache);
+  if (activeTab !== 'favorites' && (previous?.fetchedAt !== next.cache?.fetchedAt || !ui.list.children.length)) renderCards(next.cache);
   render();
 }
 
@@ -325,6 +387,7 @@ async function start() {
     const theme = stored[THEME_KEY];
     preferences = normalizePreferences(stored[PREFERENCES_KEY]);
     feedbackStore = Object.fromEntries(Object.entries(stored).filter(([key]) => key.startsWith(FEEDBACK_PREFIX)));
+    favoritesStore = Object.fromEntries(Object.entries(stored).filter(([key]) => key.startsWith(FAVORITES_PREFIX)));
     onboarding = normalizeOnboarding(stored[ONBOARDING_KEY]);
     if (!onboarding && hasPreferences(preferences)) {
       await navigator.locks.request(PREFERENCES_LOCK, async () => {
@@ -344,9 +407,8 @@ async function start() {
     localReady = true;
     selectedTheme = ['light', 'dark'].includes(theme) ? theme : null;
     applyTheme();
-    // 先读缓存再按需刷新：联网失败或速度慢时，已有项目仍可立即浏览。
-    accept(await message('GET_STATE'));
-    busy = false;
+    // 收藏不依赖趋势缓存或后台请求，即使无缓存/后台失败也可立即浏览。
+    updateView();
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== 'local') return;
       if (changes[THEME_KEY]) {
@@ -368,10 +430,19 @@ async function start() {
         else feedbackStore[key] = change.newValue;
       }
       if (Object.keys(changes).some(key => key.startsWith(FEEDBACK_PREFIX))) updateView();
+      for (const [key, change] of Object.entries(changes)) {
+        if (!key.startsWith(FAVORITES_PREFIX)) continue;
+        if (change.newValue === undefined) delete favoritesStore[key];
+        else favoritesStore[key] = change.newValue;
+      }
+      if (Object.keys(changes).some(key => key.startsWith(FAVORITES_PREFIX))) updateView();
       if (!busy && (changes[CACHE_KEY] || changes[ATTEMPT_KEY])) {
         message('GET_STATE').then(accept).catch(() => {});
       }
     });
+    // 先读缓存再按需刷新：联网失败或速度慢时，已有项目仍可立即浏览。
+    accept(await message('GET_STATE'));
+    busy = false;
     if (state.stale || state.refreshing) await refresh();
     else render();
   } catch (error) { noticeOverride = error.message; busy = false; render(); }

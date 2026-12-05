@@ -27,6 +27,7 @@
 
   <div class="view-tabs" role="tablist" aria-label="项目视图">
     <button id="recommended-tab" type="button" role="tab" aria-selected="true" aria-controls="project-panel" data-view="recommended">今日推荐</button>
+    <button id="favorites-tab" type="button" role="tab" aria-selected="false" aria-controls="project-panel" tabindex="-1" data-view="favorites">收藏</button>
     <button id="trending-tab" type="button" role="tab" aria-selected="false" aria-controls="project-panel" tabindex="-1" data-view="trending">热门趋势</button>
   </div>
   <main id="project-panel" role="tabpanel" aria-labelledby="recommended-tab">
@@ -39,6 +40,8 @@
     </div>
     <div id="scroll-region" class="scroll-region" tabindex="0" aria-label="项目列表">
       <div id="recommendation-info" class="recommendation-info"><span id="recommendation-hint"></span></div>
+      <p id="favorites-info" class="recommendation-info" hidden>仅保存在本机，不会为 GitHub 仓库点 Star。数值为收藏时的快照。</p>
+      <p id="favorite-status" role="status" tabindex="-1"></p>
       <section id="onboarding" class="onboarding" aria-labelledby="onboarding-title" hidden>
         <h3 id="onboarding-title">先选几个你感兴趣的领域</h3>
         <p>选择 3–5 个，为今日推荐添加兴趣关键词。之后可在偏好设置中调整。</p>
@@ -69,6 +72,7 @@
       </div>
       <ol id="repo-list" class="repo-list" aria-label="热门开源项目" hidden></ol>
       <div id="filtered-empty" class="empty" hidden><h3>暂时没有可推荐的项目</h3><p>调整排除项或恢复“不感兴趣”，也可切换“热门趋势”查看全部项目。</p><button class="settings-button" type="button" data-open-options>调整偏好与恢复项目</button></div>
+      <div id="favorites-empty" class="empty" hidden><h3>还没有收藏项目</h3><p>在“今日推荐”或“热门趋势”中点击“收藏”，下次离线也能在这里查看。</p><button id="discover-projects" class="settings-button" type="button">去发现项目</button></div>
       <p id="list-end" class="list-end" hidden>已浏览全部项目 · 明天再来发现</p>
     </div>
   </main>
@@ -84,7 +88,8 @@
       <p class="repo-description"></p>
       <p class="match-reason" hidden></p>
       <div class="card-meta"><span class="language"><i class="language-dot"></i><span class="language-name"></span></span><span class="stat stars"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Zm0 2.445L6.615 5.5a.75.75 0 0 1-.564.41l-3.097.45 2.24 2.184a.75.75 0 0 1 .216.664l-.528 3.084 2.769-1.456a.75.75 0 0 1 .698 0l2.77 1.456-.53-3.084a.75.75 0 0 1 .216-.664l2.24-2.183-3.096-.45a.75.75 0 0 1-.564-.41L8 2.694Z"/></svg><span></span></span><span class="stat forks"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 5.372v.878c0 .414.336.75.75.75h4.5a.75.75 0 0 0 .75-.75v-.878a2.25 2.25 0 1 1 1.5 0v.878a2.25 2.25 0 0 1-2.25 2.25h-1.5v2.128a2.251 2.251 0 1 1-1.5 0V8.5h-1.5A2.25 2.25 0 0 1 3.5 6.25v-.878a2.25 2.25 0 1 1 1.5 0ZM5 3.25a.75.75 0 1 0-1.5 0 .75.75 0 0 0 1.5 0Zm6.75.75a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm-3 8.75a.75.75 0 1 0-1.5 0 .75.75 0 0 0 1.5 0Z"/></svg><span></span></span><span class="today-stars"></span></div>
-      <button class="hide-repo" type="button">不感兴趣</button>
+      <p class="snapshot-time" hidden></p>
+      <div class="card-actions"><button class="favorite-repo" type="button" aria-pressed="false">收藏</button><button class="hide-repo" type="button">不感兴趣</button></div>
     </li>
   </template>
 </body>
