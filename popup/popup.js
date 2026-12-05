@@ -1,6 +1,8 @@
 import { CACHE_KEY, ATTEMPT_KEY, THEME_KEY, TRENDING_URL, formatCount, truncate } from '../shared/model.js';
 import { PREFERENCES_KEY, normalizePreferences, hasPreferences } from '../shared/preferences.js';
 import { rankRepositories } from '../shared/recommendation.js';
+import { INTERESTS, ONBOARDING_KEY, PREFERENCES_LOCK, normalizeOnboarding, shouldOnboard, initializeInterests } from '../shared/interests.js';
+import { FEEDBACK_PREFIX, feedbackKey, createFeedback, readFeedback } from '../shared/feedback.js';
 
 const $ = selector => document.querySelector(selector);
 // 小屏幕下适配浏览器实际允许的高度；忽略 Chrome 测量根节点前的极小临时视口。
@@ -26,6 +28,97 @@ const systemTheme = matchMedia('(prefers-color-scheme: dark)');
 let selectedTheme = null;
 let preferences = normalizePreferences(null);
 let activeTab = 'recommended';
+let localReady = false;
+let onboarding = null;
+let feedbackStore = {};
+let feedbackBusy = false;
+let lastHidden = null;
+
+function renderPersonalization() {
+  $('#onboarding').hidden = !localReady || activeTab !== 'recommended' || !shouldOnboard(onboarding, preferences);
+  $('#feedback-tools').hidden = !localReady || activeTab !== 'recommended';
+  $('#hidden-count').textContent = String(readFeedback(feedbackStore).length);
+  $('#undo-feedback').hidden = !lastHidden || !feedbackStore[feedbackKey(lastHidden)];
+  $('#undo-feedback').disabled = feedbackBusy;
+}
+
+async function hideRepository(repo) {
+  if (feedbackBusy) return;
+  feedbackBusy = true;
+  updateView();
+  try {
+    const record = createFeedback(repo, preferences);
+    if (!record) throw new Error('仓库名称无效');
+    const key = feedbackKey(repo.fullName);
+    await chrome.storage.local.set({ [key]: record });
+    feedbackStore[key] = record;
+    lastHidden = repo.fullName;
+    $('#feedback-status').textContent = `已隐藏 ${repo.fullName}，相似项目会降低优先级。`;
+  } catch {
+    $('#feedback-status').textContent = '未能保存“不感兴趣”，请重试。';
+  } finally {
+    feedbackBusy = false;
+    updateView();
+    // 卡片移除后把键盘焦点交给撤销；滚动到反馈说明，避免无声消失。
+    (lastHidden && !$('#undo-feedback').hidden ? $('#undo-feedback') : $('#feedback-status')).focus();
+  }
+}
+
+$('#undo-feedback').addEventListener('click', async () => {
+  if (!lastHidden || feedbackBusy) return;
+  feedbackBusy = true;
+  renderPersonalization();
+  const key = feedbackKey(lastHidden);
+  try {
+    await chrome.storage.local.remove(key);
+    delete feedbackStore[key];
+    lastHidden = null;
+    $('#feedback-status').textContent = '已撤销这条反馈；项目仍遵循你的排除设置。';
+  } catch { $('#feedback-status').textContent = '撤销失败，请重试或到偏好设置恢复。'; }
+  finally { feedbackBusy = false; updateView(); $('#feedback-status').focus(); }
+});
+
+for (const interest of INTERESTS) {
+  const label = document.createElement('label');
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.value = interest.id;
+  label.append(input, document.createTextNode(interest.label));
+  $('#interest-choices').append(label);
+}
+function selectedInterests() {
+  return [...$('#interest-choices').querySelectorAll('input:checked')].map(input => input.value);
+}
+$('#interest-choices').addEventListener('change', () => {
+  const count = selectedInterests().length;
+  $('#interest-count').textContent = `已选 ${count} / 5 · 至少选择 3 个`;
+  $('#complete-onboarding').disabled = count < 3 || count > 5;
+  for (const input of $('#interest-choices').querySelectorAll('input')) input.disabled = count >= 5 && !input.checked;
+});
+async function finishOnboarding(skip) {
+  $('#onboarding-fields').disabled = true;
+  $('#onboarding-status').textContent = '';
+  try {
+    // Options 保存使用同一把锁。重新读取后再写，保护引导期间新增的偏好。
+    await navigator.locks.request(PREFERENCES_LOCK, async () => {
+      const stored = await chrome.storage.local.get([PREFERENCES_KEY, ONBOARDING_KEY]);
+      const existing = normalizeOnboarding(stored[ONBOARDING_KEY]);
+      if (existing) { onboarding = existing; preferences = normalizePreferences(stored[PREFERENCES_KEY]); return; }
+      const result = skip
+        ? { onboarding: { version: 1, status: hasPreferences(stored[PREFERENCES_KEY]) ? 'existing' : 'skipped', interests: [] } }
+        : initializeInterests(stored[PREFERENCES_KEY], selectedInterests());
+      await chrome.storage.local.set({ [ONBOARDING_KEY]: result.onboarding,
+        ...(result.preferences ? { [PREFERENCES_KEY]: result.preferences } : {}) });
+      onboarding = result.onboarding;
+      preferences = result.preferences || normalizePreferences(stored[PREFERENCES_KEY]);
+    });
+    updateView();
+    $('#recommended-tab').focus();
+  } catch { $('#onboarding-status').textContent = '未能保存，请重试。你的选择已保留。'; }
+  finally { $('#onboarding-fields').disabled = false; }
+}
+$('#complete-onboarding').addEventListener('click', () => finishOnboarding(false));
+$('#skip-onboarding').addEventListener('click', () => finishOnboarding(true));
 
 function applyTheme() {
   const dark = selectedTheme ? selectedTheme === 'dark' : systemTheme.matches;
@@ -48,7 +141,7 @@ function renderCards(cache) {
   const fragment = document.createDocumentFragment();
   // 个性化只生成视图；热门趋势始终从原始缓存读取，不继承推荐排序或排除项。
   const entries = activeTab === 'recommended'
-    ? rankRepositories(cache.repos, preferences)
+    ? rankRepositories(cache.repos, preferences, readFeedback(feedbackStore))
     : cache.repos.map(repo => ({ repo, reasons: [] }));
   entries.forEach(({ repo, reasons }, index) => {
     const card = ui.template.content.cloneNode(true);
@@ -81,6 +174,11 @@ function renderCards(cache) {
     daily.hidden = repo.todayStars === null;
     daily.textContent = repo.todayStars === null ? '' : `今日 +${formatCount(repo.todayStars)}`;
     daily.title = `GitHub 日榜显示的今日新增 Star：${repo.todayStars ?? '暂无'}`;
+    const hide = find('.hide-repo');
+    hide.hidden = activeTab !== 'recommended';
+    hide.disabled = !localReady || feedbackBusy;
+    hide.setAttribute('aria-label', `不感兴趣：${repo.fullName}`);
+    hide.addEventListener('click', () => hideRepository(repo));
     fragment.append(card);
   });
   ui.list.replaceChildren(fragment);
@@ -143,6 +241,7 @@ function updateRefreshButton() {
 }
 
 function render() {
+  renderPersonalization();
   const cache = state?.cache;
   ui.loading.hidden = Boolean(cache) || !busy;
   ui.empty.hidden = Boolean(cache) || busy;
@@ -222,9 +321,27 @@ async function start() {
   render();
   try {
     if (!globalThis.chrome?.runtime?.id) throw new Error('请先在 Chrome 扩展管理页加载本项目，再点击扩展图标打开。');
-    const stored = await chrome.storage.local.get([THEME_KEY, PREFERENCES_KEY]);
+    const stored = await chrome.storage.local.get(null);
     const theme = stored[THEME_KEY];
     preferences = normalizePreferences(stored[PREFERENCES_KEY]);
+    feedbackStore = Object.fromEntries(Object.entries(stored).filter(([key]) => key.startsWith(FEEDBACK_PREFIX)));
+    onboarding = normalizeOnboarding(stored[ONBOARDING_KEY]);
+    if (!onboarding && hasPreferences(preferences)) {
+      await navigator.locks.request(PREFERENCES_LOCK, async () => {
+        const latest = await chrome.storage.local.get([ONBOARDING_KEY, PREFERENCES_KEY]);
+        preferences = normalizePreferences(latest[PREFERENCES_KEY]);
+        onboarding = normalizeOnboarding(latest[ONBOARDING_KEY]);
+        if (!onboarding && hasPreferences(preferences)) {
+          const marker = { version: 1, status: 'existing', interests: [] };
+          await chrome.storage.local.set({ [ONBOARDING_KEY]: marker });
+          onboarding = marker;
+        }
+      }).catch(() => {
+        // 记录旧用户标记失败不能阻断缓存浏览；现有偏好仍使引导保持隐藏。
+        noticeOverride = '未能保存引导状态，已有偏好仍会正常用于推荐。';
+      });
+    }
+    localReady = true;
     selectedTheme = ['light', 'dark'].includes(theme) ? theme : null;
     applyTheme();
     // 先读缓存再按需刷新：联网失败或速度慢时，已有项目仍可立即浏览。
@@ -241,6 +358,16 @@ async function start() {
         preferences = normalizePreferences(changes[PREFERENCES_KEY].newValue);
         updateView();
       }
+      if (changes[ONBOARDING_KEY]) {
+        onboarding = normalizeOnboarding(changes[ONBOARDING_KEY].newValue);
+        renderPersonalization();
+      }
+      for (const [key, change] of Object.entries(changes)) {
+        if (!key.startsWith(FEEDBACK_PREFIX)) continue;
+        if (change.newValue === undefined) delete feedbackStore[key];
+        else feedbackStore[key] = change.newValue;
+      }
+      if (Object.keys(changes).some(key => key.startsWith(FEEDBACK_PREFIX))) updateView();
       if (!busy && (changes[CACHE_KEY] || changes[ATTEMPT_KEY])) {
         message('GET_STATE').then(accept).catch(() => {});
       }

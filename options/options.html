@@ -12,6 +12,14 @@
   <main>
     <header><img src="../assets/icon-48.png" width="40" height="40" alt=""><div><p>GitHub Discover</p><h1>发现你感兴趣的开源项目</h1></div></header>
     <p class="intro">偏好仅保存在这台设备。“今日推荐”会对每日最多 20 个项目重新排序；“热门趋势”始终保留来源顺序。</p>
+    <section id="feedback" aria-labelledby="feedback-title">
+      <h2 id="feedback-title">不感兴趣的项目</h2>
+      <p class="hint">隐藏的仓库及其相关特征保存在本地。同语言降 10 分、同领域降 5 分、命中记录中的关键词降 5 分；每类只扣一次，最多降 20 分。恢复立即生效，不会更改兴趣表单或热门趋势。</p>
+      <p id="feedback-empty" class="hint" hidden>还没有不感兴趣的记录。</p>
+      <ul id="feedback-list"></ul>
+      <button id="restore-all" type="button" disabled>全部恢复</button>
+      <p id="feedback-status" role="status" tabindex="-1"></p>
+    </section>
     <form id="preferences-form">
       <fieldset id="form-fields" disabled>
         <section aria-labelledby="languages-title">

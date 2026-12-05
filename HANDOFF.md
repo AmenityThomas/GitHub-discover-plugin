@@ -1,47 +1,54 @@
-# GitHub Discover · Part 2 精简交接
+# GitHub Discover · Part 3 精简交接
 
-更新：2026-12-05。Part 2 已完成并做过代码清理、关键注释和回归验证；版本 **0.2.0**。详细数据结构见 ARCHITECTURE.md，使用说明见 README.md。
+更新：2026-12-05。Part 3 已完成，版本 **0.3.0**。使用说明见 README.md，数据结构和边界见 ARCHITECTURE.md。
 
 ## 接手必读
 
 - 项目：`E:\网页插件\GitHub-discover-plugin`，仅修改本目录；保留 README 顶部用户原写的简介和动机。
 - Manifest V3、原生 JS/CSS、无需构建、零后端/运行时依赖；Chrome 116+，开发检查用 Node.js 20+；MIT 许可。
-- **先检查 git status**：当前 Part 2 有已修改文件及未跟踪的新源码，尚未提交/推送。不要 reset、clean 或覆盖已有工作。
+- **先检查 git status**：本轮开始时工作区干净，Part 2 已在已有版本中。本轮 Part 3 源码和文档尚未提交/推送，包含新增文件；不要 reset、clean 或覆盖已有工作。
 
 ## 已完成
 
 - Part 1：日榜最多 20 条、官方搜索降级、项目卡片、24h 缓存、离线浏览、刷新冷却、亮暗主题。
-- Part 2：Options 语言多选/权重 1–5、自定义语言、关键词、排除项、系统/亮/暗主题、恢复默认；今日推荐/热门趋势双视图、匹配原因、全排除空状态、设置即时同步。
-- 独立本地评分：语言命中 `10 × 权重` + 每关键词 5 分；排除优先；同分保留原排名。仅使用缓存的名称、语言、完整描述，无 topics/同义词扩展；**热门趋势不应用偏好**。
-- 设置入口已修复：旧 Manifest 未注册 Options 时，原生入口失败后直接打开固定内部设置页；两种方式均失败时提示重新加载。
+- Part 2：Options 语言多选/权重 1–5、自定义语言、关键词、排除项、系统/亮/暗主题、恢复默认；今日推荐/热门趋势、匹配原因、空状态、设置即时同步、旧 Manifest 设置入口回退。
+- Part 3：首次兴趣引导选择 3–5 个领域（8 个候选），映射到现有关键词；完成/跳过持久化；已有偏好不强制引导、不覆盖。Options 主动保存也记录已有用户状态。
+- Part 3：推荐卡片“不感兴趣”隐藏仓库，同语言/领域/关键词有限降权；弹窗即时撤销，Options 逐条/全部恢复，关闭重开后仍可恢复。全部隐藏空状态、写入失败提示、跨窗口同步、键盘焦点处理。
+- 原缓存/TTL/来源顺序不改；所有偏好与反馈仅生成今日推荐视图，**热门趋势不应用这些操作**。
 
 ## 模块与关键约束
 
-- `background/*`：原有抓取、offscreen 解析、TTL/节流；`shared/preferences.js`：偏好清洗；`shared/recommendation.js`：纯函数评分；`options/*`：表单；`popup/*`：双视图。
-- 存储键：`discover.cache.v1`、`discover.attempt.v1`、`discover.theme`、`discover.preferences.v1`。偏好与原缓存分离；每列表 ≤30 项、每项 ≤60 UTF-16 码元。
-- **Popup 根节点固定 420px，不加 max-width:100vw，保留 fitPopupHeight()**。≤400px 高时用紧凑顶部布局；UI 改动必须测实际工具栏弹窗。
-- 外部文本用 textContent，仓库 URL 从合法名称构造。storage 保持 TRUSTED_CONTEXTS；后台消息仍只允许 Popup，Options 直接读写自己的设置键。
-- API 降级是近 7 天新建项目的累计 Star 排序，**不是今日增速**；保留来源说明。Trending 也不是全站精确 24h 增速统计。
-- 新增 Token/Content Script 时必须显式设计消息边界，Token 仅后台使用；不要放开整个本地存储。
+- `shared/interests.js`：8 个领域及明确词表、引导状态、保护已有偏好的初始化函数；不是语义推荐，不获取 topics。
+- `shared/keywords.js`：从原推荐模块提取的关键词匹配，英文边界/中文短语/正则转义保持原行为。
+- `shared/feedback.js`：仓库键、记录清洗、特征与降权；`shared/recommendation.js` 接收第三个可选参数 feedback。
+- 正向评分不变：语言 `10 × 权重` + 每关键词 5 分。反馈降权：同语言 10、同领域 5、命中反馈关键词 5，各类只扣一次，总计最多 20。精确仓库隐藏，其他项目仍保留；同分保持原排名。
+- 存储新增 `discover.onboarding.v1` 和逐仓库键 `discover.feedback.v1:<小写 owner/repo>`。仓库独立键避免不同项目的并发反馈互相覆盖；同一仓库并发操作最后写入为准。
+- Popup 引导与 Options 保存使用同源 Web Locks `discover.preferences`，提交前重新读取以保护已有偏好。旧用户标记写入失败不阻断缓存浏览。
+- 恢复反馈立即生效，独立于未保存的兴趣表单；“恢复默认”只影响偏好/主题，不清除反馈或引导状态。即时撤销只针对本次弹窗最近一条成功操作，历史记录在 Options 恢复。
+- **Popup 根节点固定 420px，不加 max-width:100vw，保留 fitPopupHeight()**。≤400px 高时保留紧凑顶部布局。UI 改动必须测实际工具栏弹窗。
+- 外部文本只用 textContent；URL 从合法仓库名构造。storage 保持 TRUSTED_CONTEXTS；后台消息仍只允许 Popup，Options 直接读写设置/反馈。
+- 日榜不是全站精确 24h 增速；API 降级是近 7 天新建项目的累计 Star 排序，保留来源说明。
+- Token/Content Script 留待后续。当前 UI 为收集分散反馈会读取 storage.local 全量后筛选；加 Token 前应改为仅枚举/读取获准的键，确保 Token 仅后台使用，不放开整个存储或消息边界。
+- 仓库标识暂为名称，不跟踪更名；领域 ID/词表与历史反馈相关，修改时考虑兼容性。
 
-## 验证与清理
+## 验证记录
 
-- 最新：`npm test` **23 项通过**、`npm run check` 通过、`git diff --check` 通过。
-- 已用独立 Edge/Chromium + Playwright 验证真实 action Popup（420px、底栏可见）、Options 保存/重载、排序/排除、恢复默认、主题、键盘 Tabs、375px 设置页、旧 Manifest 设置入口回归；此前也通过 175% 缩放检查。未在用户 Chrome 正式版配置中手动复验。
-- UI 使用测试数据及 Part 1 历史日榜快照；本阶段没有重新验证实时抓取，原抓取逻辑未改。
-- `.local-artifacts/part2/` 保留脚本/截图和索引，全部被 Git 忽略；脚本依赖本机路径，不是正式可移植 E2E 套件。
-- 清理时递归删除被自动审批检查以 `blocked by policy` 拦截；约 23 MB 临时浏览器配置/复现副本已改为可恢复归档至 `.local-artifacts/part2/archive/runtime-2026-12-05/`，**未释放磁盘空间**。Part 1 归档保留。
+- `npm test`：**31 项通过**。新增引导有效选择/状态、已有偏好保护、反馈清洗/键一致性、精确屏蔽/有限降权/恢复、输入不变性。
+- `npm run check`、`git diff --check` 通过。
+- Browser 插件不可用，复用本机已有 Playwright + 独立 Edge/Chromium 配置，无新增依赖。
+- 已验证真实 `chrome.action.openPopup()` 工具栏弹窗：正常比例 420×514、175% 比例 420×257（CSS px）；footer 可见，分别保留 249/119px 滚动区；未更改原尺寸逻辑。
+- 真实弹窗内完成选择、保存、隐藏、撤销、热门趋势切换；亮暗截图已检查。附加 340px 高度普通页面测试，Options 375px 窄屏检查。
+- 验证完成/跳过重开、已有偏好保护、反馈持久化、两窗口分别反馈、逐条/全部恢复、未保存表单保留、全部隐藏空态、引导/反馈写入失败、旧用户标记失败仍可浏览、键盘 Tabs、外部文本安全。
+- 通过存储前后对比断言原缓存完全不变，热门趋势顺序不变；页面/真实 popup 未发现运行时或控制台错误。
+- 本轮使用明确的合成测试仓库，网络模拟断开；**未重新验证实时 GitHub 抓取，也未在用户日常 Chrome 配置中手工验证**。后台抓取代码未改。
+- `.local-artifacts/part3/verify.cjs`、截图和本地验证说明全部 Git 忽略；脚本依赖本机 Playwright/Edge 路径，不是正式可移植 E2E 套件。测试配置保留在同目录，仅用于 QA；本轮未清理 Part 1/2 归档。
 
-## 下一步（Part 3 建议范围）
+## 后续范围
 
-1. **首次兴趣引导**：选择 3–5 个领域，映射到现有关键词；记录完成/跳过状态；已有偏好用户不强制重做，不覆盖其设置。
-2. **可恢复的“不感兴趣”**：独立本地记录仓库键及相关特征；屏蔽该仓库、对同类项目降权，提供撤销/恢复；只影响今日推荐，不修改原缓存/热门趋势。
-3. 后续再做收藏（保存摘要供离线浏览）、刷新模式、可选 PAT，按需补官方仓库 ID；最后做 GitHub 页面 3–5 条关联推荐、topics 和页面导航去重。
-
-以上未实现项不要添加不可用的占位入口。Part 3 先给简短步骤，再按该阶段范围开发。
+收藏、刷新模式、可选 PAT、GitHub 页面注入均未实现，不加不可用占位入口。建议下一阶段只做收藏：本地保存仓库摘要以供离线浏览、Popup 收藏 Tab、取消收藏；先确定名称/官方 ID 的更名处理边界。其他功能继续后置。
 
 ## 加载与新会话起点
 
-`chrome://extensions` → 开发者模式 → 加载项目根目录。更新代码后点击扩展“重新加载”，确认 0.2.0，再打开弹窗；只关闭重开弹窗不会更新 Manifest。无需卸载，本地数据保留。
+`chrome://extensions` → 开发者模式 → 加载项目根目录。更新后重新加载扩展，确认 **0.3.0**，再打开工具栏弹窗。无需卸载，本地缓存和偏好保留。
 
-新会话可发送：**继续开发 GitHub Discover。请先阅读 HANDOFF.md 和 ARCHITECTURE.md，并检查 git status。Part 2 已完成，开始 Part 3：首次兴趣引导与可恢复的“不感兴趣”，先给简短实施步骤。仅修改本项目，保留 README 顶部原文、现有未提交工作、420px 弹窗及原榜顺序。完成后运行 npm test、npm run check，并验证实际工具栏弹窗。**
+新会话可发送：**继续开发 GitHub Discover。请先阅读 HANDOFF.md、ARCHITECTURE.md 并检查 git status。Part 3 已完成，先给出下一阶段简短步骤。仅修改本项目，保留 README 顶部原文、未提交工作、420px 弹窗及高度适配、原始缓存和热门趋势顺序。收藏可作为下一阶段，Token、刷新模式、页面注入继续后置。完成后运行 npm test、npm run check，并验证实际工具栏弹窗。**

@@ -1,17 +1,11 @@
 import { normalizePreferences } from './preferences.js';
+import { matchesKeyword } from './keywords.js';
+import { normalizeFeedback, feedbackEffect } from './feedback.js';
+export { matchesKeyword } from './keywords.js';
 
 // 分值与 Options 提示、README 保持一致；不引入热度加分，避免改变同分的源站顺序。
 const LANGUAGE_MATCH_POINTS = 10;
 const KEYWORD_MATCH_POINTS = 5;
-
-// 英文按词边界匹配，避免 AI 命中 Rails / email；中文允许短语子串。
-// 所有关键词先转义，不把用户输入当作正则表达式执行。
-export function matchesKeyword(text, keyword) {
-  const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const start = /^[a-z0-9]/i.test(keyword) ? '(?<![a-z0-9_])' : '';
-  const end = /[a-z0-9+#]$/i.test(keyword) ? '(?![a-z0-9_+#])' : '';
-  return keyword.length > 0 && new RegExp(`${start}${escaped}${end}`, 'iu').test(text);
-}
 
 function score(repo, preferences) {
   const language = (repo.language || '').toLowerCase();
@@ -36,9 +30,16 @@ export function scoreRepository(repo, value) {
 }
 
 // 返回新的视图数据；不改写缓存及仓库对象，同分保持源站顺序。
-export function rankRepositories(repos, value) {
+export function rankRepositories(repos, value, feedback = []) {
   const preferences = normalizePreferences(value);
+  const records = (Array.isArray(feedback) ? feedback : []).map(normalizeFeedback).filter(Boolean);
   return repos.map((repo, index) => ({ repo, index, ...score(repo, preferences) }))
     .filter(item => !item.excluded)
+    .map(item => {
+      const effect = feedbackEffect(item.repo, records);
+      return { ...item, hidden: effect.hidden, score: item.score - effect.penalty,
+        reasons: [...item.reasons, ...(effect.penalty ? [`相似项目反馈：−${effect.penalty} 分`] : [])] };
+    })
+    .filter(item => !item.hidden)
     .sort((a, b) => b.score - a.score || a.index - b.index);
 }
