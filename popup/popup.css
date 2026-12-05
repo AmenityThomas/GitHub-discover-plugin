@@ -57,7 +57,13 @@ h1 span { font-weight: 450; }
 .section-bar h2 { margin: 0; display: flex; gap: 8px; align-items: center; font-size: 19px; line-height: 28px; font-weight: 650; white-space: nowrap; }
 .section-bar h2 > svg { width: 19px; height: 19px; color: var(--muted); }
 .count { background: var(--subtle); color: var(--muted); font-size: 11px; line-height: 20px; font-weight: 500; padding: 0 7px; border-radius: 6px; min-width: 25px; text-align: center; }
-.daily-label { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.settings-button { padding: 4px 8px; color: var(--link); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; font-size: 11px; }
+.settings-button:hover { background: var(--hover); }
+.view-tabs { display: flex; flex: 0 0 auto; gap: 18px; padding: 0 20px; margin: 6px 0 8px; border-bottom: 1px solid var(--border); }
+.view-tabs button { padding: 9px 2px; border: 0; border-bottom: 2px solid transparent; color: var(--muted); background: transparent; font-weight: 600; }
+.view-tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: #fd8c73; }
+.recommendation-info { color: var(--muted); font-size: 11px; line-height: 1.7; margin: 2px 4px 12px; }
+.match-reason { color: var(--green); font-size: 10px; margin: -4px 0 10px; overflow-wrap: anywhere; }
 main { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 .list-toolbar { display: flex; align-items: center; justify-content: space-between; padding: 5px 20px 13px; gap: 8px; flex: 0 0 auto; font-size: 11px; color: var(--muted); }
 .list-toolbar > div { white-space: nowrap; }
@@ -119,4 +125,14 @@ footer { display: flex; align-items: center; justify-content: space-between; gap
 .status-dot.stale { background: #bf8700; }
 footer > a { color: var(--muted); white-space: nowrap; }
 @keyframes spin { to { transform: rotate(360deg); } }
+/* 高缩放/短屏幕下为卡片留出阅读空间；不改变根节点宽度或高度计算。 */
+@media (max-height: 400px) {
+  .app-header { display: none; }
+  .section-bar { padding: 8px 16px 0; }
+  .section-bar h2 { font-size: 16px; line-height: 24px; }
+  .view-tabs { margin: 2px 0 4px; padding: 0 16px; }
+  .view-tabs button { padding: 6px 2px; }
+  .list-toolbar { padding: 4px 16px 8px; }
+  footer { padding: 8px 16px; }
+}
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

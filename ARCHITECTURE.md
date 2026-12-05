@@ -1,4 +1,4 @@
-# GitHub Discover 第一阶段架构
+# GitHub Discover · Part 2 架构
 
 ## 运行方式
 
@@ -14,7 +14,10 @@
 | `background/offscreen.html/js` | 为 Service Worker 提供 DOMParser 环境，仅返回提取后的 JSON |
 | `shared/trending-parser.js` | 按 `article.Box-row` 提取链接、描述、语言与各类计数 |
 | `shared/model.js` | 规范化仓库、限制条数、安全链接、计数格式与缓存校验 |
-| `popup/popup.html/css/js` | 缓存优先展示、刷新、错误/降级状态、列表与主题 |
+| `shared/preferences.js` | 本地偏好键、列表去重/限长、权重与版本校验 |
+| `shared/recommendation.js` | 无浏览器依赖的纯函数评分、排除和稳定排序，不修改输入 |
+| `popup/popup.html/css/js` | 缓存优先展示、推荐/原榜切换、刷新、错误/降级状态、列表与主题 |
+| `options/options.html/css/js` | 语言多选/权重、关键词/排除项、主题、校验和保存状态 |
 
 ## 数据流
 
@@ -41,6 +44,19 @@
 Popup 先发送 `GET_STATE`，立即读取本地缓存。缓存缺失、过期或后台正在刷新时发送 `REFRESH`，等待后台任务完成。更新期间已有卡片继续可见，刷新按钮暂时禁用。后台使用同一个 Promise 合并重复请求，弹窗关闭不主动取消后台刷新。
 
 缓存成功更新时，其他已打开的扩展页面可以通过 `chrome.storage.onChanged` 更新视图。
+
+## 推荐数据流
+
+```text
+Options 表单 → 校验 → chrome.storage.local: discover.preferences.v1
+                                      ↓ storage.onChanged
+同一份原始缓存 → Popup → 今日推荐：排除 → 评分 → 稳定排序 → 匹配原因
+                     └→ 热门趋势：直接使用原始顺序
+```
+
+偏好存储与趋势缓存分离，修改偏好不联网、不改缓存 TTL。推荐得分为语言匹配 `10 × 权重（1–5）` + 每个关键词命中 `5` 分。关键词搜索仓库名和完整描述，英文词边界、中文短语匹配、忽略大小写、先转义正则特殊字符；不扩展同义词，不获取 topics。排除先于评分，同分按原始索引稳定排序，零分仍显示。
+
+Options 属于受信任扩展页面，直接读写限定的偏好/主题键，不需要新增后台消息权限。后台入口仍只允许 Popup；没有新增 Content Script 或网络权限。保存失败保留输入，恢复默认需保存，其他窗口更改时不覆盖当前未保存表单。主题共用原键，支持 `light` / `dark` / `system`，缺省跟随系统。
 
 ## 消息约定
 
@@ -75,7 +91,22 @@ Popup 先发送 `GET_STATE`，立即读取本地缓存。缓存缺失、过期�
 }
 ```
 
-`discover.attempt.v1` 保存最近尝试时间及错误信息，跨 Service Worker 重启保持节流；`discover.theme` 保存用户显式选择的 `light` 或 `dark`。
+`discover.attempt.v1` 保存最近尝试时间及错误信息，跨 Service Worker 重启保持节流；`discover.theme` 保存 `light`、`dark` 或 `system`，不存在或无效时跟随系统。
+
+`discover.preferences.v1`：
+
+```js
+{
+  version: 1,
+  languages: ['Python', 'TypeScript'],
+  languageWeights: { Python: 5, TypeScript: 2 },
+  keywords: ['AI', '前端'],
+  excludedLanguages: ['PHP'],
+  excludedKeywords: ['blockchain']
+}
+```
+
+每个列表最多 30 项，每项最多 60 个 UTF-16 码元，忽略大小写去重。语言权重只接受 1–5 整数，无效时为 1，未选语言的权重丢弃。旧安装无需迁移；缺失/未知版本使用空偏好。读取均经过规范化，Options 保存前额外检查超限并提示，避免静默截断。
 
 仓库键目前使用 `owner/repo`，足够用于单个趋势快照。本阶段没有收藏或永久仓库标识需求；未来实现收藏与仓库重命名追踪时再引入官方数值 ID。
 
@@ -87,13 +118,16 @@ Popup 先发送 `GET_STATE`，立即读取本地缓存。缓存缺失、过期�
 - 每个请求超时 18 秒；日榜失败后搜索可能再花费 18 秒。
 - Service Worker 是可暂停的，小时 alarm 只做机会性检查，不承诺浏览器休眠时准点执行。
 - 原始 HTML 仅在隐藏文档中解析，解析后关闭该文档；不执行远程脚本，不加载远程样式。
+- 更新源码后若 Chrome 尚未重载 Manifest，原生设置入口可能失败；Popup 会改用 `chrome.tabs.create` 打开固定内部 Options URL，无需新增权限。两种方式均失败时提示到 `chrome://extensions` 重新加载；无需卸载或清除数据。
 
 ## 后续扩展边界
 
-未来的个性化排序可消费同一份规范化项目缓存，避免不同 UI 重复联网。收藏、Token/Options 和页面关联推荐属于后续阶段，当前没有实现、占位交互或额外权限。
+推荐已消费同一份规范化项目缓存。后续加入首次兴趣引导、可恢复的不感兴趣、收藏、刷新模式、可选 Token 和页面关联推荐；这些尚未实现。Token 必须仅后台使用，不可下发给未来的 Content Script；不能直接放开现有 TRUSTED_CONTEXTS 存储边界。
 
 ## Popup 尺寸约束
 
 工具栏弹窗默认 420 × 600 CSS 像素。`html` 和 `body` 明确设置 420px 宽度，不使用 `max-width: 100vw`，避免 Chrome 根据初始窄视口计算出错误弹窗尺寸。
 
 `fitPopupHeight()` 在初始布局及 resize 时适配实际可用高度，忽略过小的临时视口。顶部和底部不滚动；卡片与可展开提示共用一个滚动区域。修改后必须验证实际工具栏 Popup，不能只在固定视口的普通标签页中预览。
+
+可用高度 ≤400px 时隐藏品牌头部并缩小顶部间距，保留 Tabs、设置入口和底栏，为卡片滚动区域留出空间；不改变根节点尺寸计算。

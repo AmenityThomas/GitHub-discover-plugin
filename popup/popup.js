@@ -1,4 +1,6 @@
 import { CACHE_KEY, ATTEMPT_KEY, THEME_KEY, TRENDING_URL, formatCount, truncate } from '../shared/model.js';
+import { PREFERENCES_KEY, normalizePreferences, hasPreferences } from '../shared/preferences.js';
+import { rankRepositories } from '../shared/recommendation.js';
 
 const $ = selector => document.querySelector(selector);
 // 小屏幕下适配浏览器实际允许的高度；忽略 Chrome 测量根节点前的极小临时视口。
@@ -22,6 +24,8 @@ let retryAt = 0;
 let noticeOverride = '';
 const systemTheme = matchMedia('(prefers-color-scheme: dark)');
 let selectedTheme = null;
+let preferences = normalizePreferences(null);
+let activeTab = 'recommended';
 
 function applyTheme() {
   const dark = selectedTheme ? selectedTheme === 'dark' : systemTheme.matches;
@@ -42,7 +46,11 @@ async function message(type, extra = {}) {
 function renderCards(cache) {
   // 仓库描述属于外部输入，只用 textContent 渲染；不要改成拼接 innerHTML。
   const fragment = document.createDocumentFragment();
-  cache.repos.forEach((repo, index) => {
+  // 个性化只生成视图；热门趋势始终从原始缓存读取，不继承推荐排序或排除项。
+  const entries = activeTab === 'recommended'
+    ? rankRepositories(cache.repos, preferences)
+    : cache.repos.map(repo => ({ repo, reasons: [] }));
+  entries.forEach(({ repo, reasons }, index) => {
     const card = ui.template.content.cloneNode(true);
     const find = selector => card.querySelector(selector);
     find('.repo-link').href = repo.url;
@@ -58,6 +66,10 @@ function renderCards(cache) {
     find('.repo-link').setAttribute('aria-label', repo.fullName);
     find('.repo-rank').textContent = `#${String(index + 1).padStart(2, '0')}`;
     find('.repo-description').textContent = truncate(repo.description) || '这个项目还没有填写描述。';
+    const reason = find('.match-reason');
+    reason.hidden = !reasons.length;
+    reason.textContent = reasons.slice(0, 2).join(' · ');
+    reason.title = reasons.join(' · ');
     find('.language-name').textContent = repo.language || '未标注语言';
     find('.language-dot').style.backgroundColor = repo.languageColor;
     for (const [selector, value, label] of [['.stars', repo.stars, 'Star'], ['.forks', repo.forks, 'Fork']]) {
@@ -74,6 +86,53 @@ function renderCards(cache) {
   ui.list.replaceChildren(fragment);
 }
 
+function updateView() {
+  if (state?.cache) renderCards(state.cache);
+  render();
+}
+
+function selectTab(tab, focus = false) {
+  activeTab = tab.dataset.view;
+  for (const button of document.querySelectorAll('[role="tab"]')) {
+    const selected = button === tab;
+    button.setAttribute('aria-selected', String(selected));
+    button.tabIndex = selected ? 0 : -1;
+  }
+  $('#project-panel').setAttribute('aria-labelledby', tab.id);
+  if (focus) tab.focus();
+  updateView();
+  $('#scroll-region').scrollTop = 0;
+}
+const tabs = [...document.querySelectorAll('[role="tab"]')];
+tabs.forEach((tab, index) => {
+  tab.addEventListener('click', () => selectTab(tab));
+  tab.addEventListener('keydown', event => {
+    const destination = { ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
+    if (destination === undefined) return;
+    event.preventDefault();
+    selectTab(tabs[destination], true);
+  });
+});
+for (const button of document.querySelectorAll('[data-open-options]')) {
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      try {
+        await chrome.runtime.openOptionsPage();
+      } catch {
+        // 更新磁盘源码后，Chrome 可能仍保留没有 options_ui 的旧版声明。
+        // 直接打开固定的扩展内部页面，不需要 tabs 权限，也不接受外部 URL。
+        await chrome.tabs.create({ url: chrome.runtime.getURL('options/options.html') });
+      }
+    } catch {
+      noticeOverride = '无法打开设置。请打开 chrome://extensions，找到 GitHub Discover 并点击“重新加载”，然后重新打开弹窗。无需卸载，现有本地数据会保留。';
+      render();
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
 function updateRefreshButton() {
   const seconds = Math.max(0, Math.ceil((retryAt - Date.now()) / 1000));
   ui.refresh.disabled = busy || seconds > 0;
@@ -88,9 +147,17 @@ function render() {
   ui.loading.hidden = Boolean(cache) || !busy;
   ui.empty.hidden = Boolean(cache) || busy;
   ui.list.hidden = !cache;
-  ui.end.hidden = !cache;
   ui.list.setAttribute('aria-busy', String(busy));
-  ui.count.textContent = cache ? String(cache.repos.length) : '—';
+  const shownCount = cache ? ui.list.children.length : 0;
+  ui.count.textContent = cache ? String(shownCount) : '—';
+  const recommended = activeTab === 'recommended';
+  $('#recommendation-info').hidden = !recommended;
+  $('#recommendation-hint').textContent = hasPreferences(preferences)
+    ? '按兴趣排序 · 排除项已隐藏，同分保留来源顺序'
+    : '设置兴趣，让更合口味的项目排在前面。';
+  $('#filtered-empty').hidden = !cache || shownCount > 0;
+  ui.end.hidden = !cache || shownCount === 0;
+  ui.list.setAttribute('aria-label', recommended ? '为你推荐的开源项目' : '热门开源项目');
   const fallback = cache?.source === 'search';
   ui.source.textContent = fallback ? '近期热门项目' : 'GitHub 日榜';
   ui.detail.textContent = fallback ? ' · 近 7 天新建' : ' · 全部语言';
@@ -155,24 +222,31 @@ async function start() {
   render();
   try {
     if (!globalThis.chrome?.runtime?.id) throw new Error('请先在 Chrome 扩展管理页加载本项目，再点击扩展图标打开。');
-    const theme = (await chrome.storage.local.get(THEME_KEY))[THEME_KEY];
+    const stored = await chrome.storage.local.get([THEME_KEY, PREFERENCES_KEY]);
+    const theme = stored[THEME_KEY];
+    preferences = normalizePreferences(stored[PREFERENCES_KEY]);
     selectedTheme = ['light', 'dark'].includes(theme) ? theme : null;
     applyTheme();
     // 先读缓存再按需刷新：联网失败或速度慢时，已有项目仍可立即浏览。
     accept(await message('GET_STATE'));
     busy = false;
-    if (state.stale || state.refreshing) await refresh();
-    else render();
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== 'local') return;
       if (changes[THEME_KEY]) {
-        selectedTheme = changes[THEME_KEY].newValue;
+        const theme = changes[THEME_KEY].newValue;
+        selectedTheme = ['light', 'dark'].includes(theme) ? theme : null;
         applyTheme();
+      }
+      if (changes[PREFERENCES_KEY]) {
+        preferences = normalizePreferences(changes[PREFERENCES_KEY].newValue);
+        updateView();
       }
       if (!busy && (changes[CACHE_KEY] || changes[ATTEMPT_KEY])) {
         message('GET_STATE').then(accept).catch(() => {});
       }
     });
+    if (state.stale || state.refreshing) await refresh();
+    else render();
   } catch (error) { noticeOverride = error.message; busy = false; render(); }
 }
 

@@ -1,0 +1,120 @@
+import { LANGUAGE_COLORS, THEME_KEY } from '../shared/model.js';
+import { PREFERENCES_KEY, MAX_TERMS, MAX_TERM_LENGTH, normalizePreferences, parseTerms } from '../shared/preferences.js';
+
+const $ = selector => document.querySelector(selector);
+const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+let selectedTheme = 'system';
+let dirty = false;
+let saving = false;
+function applyTheme() {
+  document.documentElement.dataset.theme = selectedTheme === 'system' ? (systemTheme.matches ? 'dark' : 'light') : selectedTheme;
+}
+applyTheme();
+systemTheme.addEventListener('change', applyTheme);
+
+function status(text, error = false) {
+  $('#status').textContent = text;
+  $('#status').dataset.error = String(error);
+}
+
+function populate(value, theme) {
+  const preferences = normalizePreferences(value);
+  // 内置语言与用户自定义语言按同一小写键合并，防止 Python/python 重复出现。
+  const languages = [...new Map([...Object.keys(LANGUAGE_COLORS), ...preferences.languages]
+    .map(language => [language.toLowerCase(), language])).values()];
+  const fragment = document.createDocumentFragment();
+  languages.forEach((language, index) => {
+    const row = document.createElement('div');
+    row.className = 'language-choice';
+    const label = document.createElement('label');
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.value = language;
+    checkbox.id = `language-${index}`;
+    const selected = preferences.languages.find(item => item.toLowerCase() === language.toLowerCase());
+    checkbox.checked = Boolean(selected);
+    label.append(checkbox, document.createTextNode(` ${language}`));
+    const weight = document.createElement('select');
+    weight.setAttribute('aria-label', `${language} 权重`);
+    for (let number = 1; number <= 5; number++) weight.add(new Option(`×${number}`, String(number)));
+    weight.value = String(preferences.languageWeights[selected] || 1);
+    weight.disabled = !checkbox.checked;
+    checkbox.addEventListener('change', () => { weight.disabled = !checkbox.checked; });
+    row.append(label, weight);
+    fragment.append(row);
+  });
+  $('#languages').replaceChildren(fragment);
+  $('#other-languages').value = '';
+  $('#keywords').value = preferences.keywords.join(', ');
+  $('#excluded-languages').value = preferences.excludedLanguages.join(', ');
+  $('#excluded-keywords').value = preferences.excludedKeywords.join(', ');
+  selectedTheme = ['dark', 'light'].includes(theme) ? theme : 'system';
+  $('#theme').value = selectedTheme;
+  applyTheme();
+  dirty = false;
+}
+
+function readTerms(selector, name) {
+  const items = $(selector).value.split(/[,，;；\n]/).map(item => item.trim()).filter(Boolean);
+  if (items.some(item => item.length > MAX_TERM_LENGTH) || new Set(items.map(item => item.toLowerCase())).size > MAX_TERMS) {
+    $(selector).focus();
+    throw new Error(`${name}最多 ${MAX_TERMS} 项，每项最多 ${MAX_TERM_LENGTH} 字符。`);
+  }
+  return parseTerms(items);
+}
+
+$('#preferences-form').addEventListener('input', () => { dirty = true; status('有未保存的更改'); });
+$('#theme').addEventListener('change', () => { selectedTheme = $('#theme').value; applyTheme(); });
+$('#reset').addEventListener('click', () => {
+  populate(null, 'system');
+  dirty = true;
+  status('已恢复默认表单，点击“保存设置”后生效。');
+});
+$('#preferences-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (saving) return;
+  try {
+    const selected = [...document.querySelectorAll('.language-choice')]
+      .filter(row => row.querySelector('input').checked)
+      .map(row => ({ language: row.querySelector('input').value, weight: Number(row.querySelector('select').value) }));
+    const languageTerms = [...selected.map(item => item.language), ...readTerms('#other-languages', '其他语言')];
+    // 规范化会截断超额项，因此必须先校验完整选择，避免静默丢失输入。
+    if (new Set(languageTerms.map(item => item.toLowerCase())).size > MAX_TERMS) {
+      throw new Error(`语言总计最多 ${MAX_TERMS} 项。`);
+    }
+    const preferences = normalizePreferences({
+      version: 1, languages: languageTerms,
+      languageWeights: Object.fromEntries(selected.map(item => [item.language, item.weight])),
+      keywords: readTerms('#keywords', '兴趣关键词'),
+      excludedLanguages: readTerms('#excluded-languages', '排除语言'),
+      excludedKeywords: readTerms('#excluded-keywords', '排除关键词')
+    });
+    saving = true;
+    $('#form-fields').disabled = true;
+    // 偏好与主题一起写入；只有保存成功才重建表单并清除未保存状态。
+    await chrome.storage.local.set({ [PREFERENCES_KEY]: preferences, [THEME_KEY]: selectedTheme });
+    populate(preferences, selectedTheme);
+    status('设置已保存，今日推荐已更新。');
+  } catch (error) { status(`保存失败：${error.message}`, true); }
+  finally { saving = false; $('#form-fields').disabled = false; }
+});
+
+async function start() {
+  try {
+    const stored = await chrome.storage.local.get([PREFERENCES_KEY, THEME_KEY]);
+    populate(stored[PREFERENCES_KEY], stored[THEME_KEY]);
+    $('#form-fields').disabled = false;
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'local' || saving || (!changes[PREFERENCES_KEY] && !changes[THEME_KEY])) return;
+      if (dirty) { status('其他窗口更改了设置；保存将使用当前表单，重新加载可读取最新设置。'); return; }
+      syncStoredPreferences().catch(() => status('无法同步设置，请重新加载页面。', true));
+    });
+  } catch { $('#load-error').hidden = false; $('#load-error').textContent = '无法读取本地设置，请重新加载此扩展页面。'; }
+}
+async function syncStoredPreferences() {
+  const stored = await chrome.storage.local.get([PREFERENCES_KEY, THEME_KEY]);
+  // 等待存储返回时用户可能已开始编辑，再检查一次，避免覆盖刚输入的内容。
+  if (!dirty && !saving) populate(stored[PREFERENCES_KEY], stored[THEME_KEY]);
+}
+addEventListener('beforeunload', event => { if (dirty) { event.preventDefault(); event.returnValue = ''; } });
+start();

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>偏好设置 · GitHub Discover</title>
+  <link rel="stylesheet" href="options.css">
+  <script type="module" src="options.js"></script>
+</head>
+<body>
+  <main>
+    <header><img src="../assets/icon-48.png" width="40" height="40" alt=""><div><p>GitHub Discover</p><h1>发现你感兴趣的开源项目</h1></div></header>
+    <p class="intro">偏好仅保存在这台设备。“今日推荐”会对每日最多 20 个项目重新排序；“热门趋势”始终保留来源顺序。</p>
+    <form id="preferences-form">
+      <fieldset id="form-fields" disabled>
+        <section aria-labelledby="languages-title">
+          <h2 id="languages-title">编程语言</h2>
+          <p class="hint">可多选。选中后调整权重，1 为普通关注，5 为优先关注。语言匹配加 10 × 权重分。</p>
+          <div id="languages" class="language-grid"></div>
+          <label for="other-languages">其他语言</label>
+          <input id="other-languages" type="text" placeholder="例如 Elixir, Haskell" maxlength="1830" aria-describedby="other-hint">
+          <p id="other-hint" class="hint">用逗号分隔，默认权重为 1；保存后可在上方调整。语言总计最多 30 项。</p>
+        </section>
+        <section aria-labelledby="keywords-title">
+          <h2 id="keywords-title">关键词与领域</h2>
+          <label for="keywords">感兴趣的关键词</label>
+          <textarea id="keywords" rows="3" maxlength="1830" placeholder="AI, machine learning, 前端, DevOps" aria-describedby="keywords-hint"></textarea>
+          <p id="keywords-hint" class="hint">匹配仓库名称和描述，每个关键词命中加 5 分。忽略大小写，英文按完整词匹配；中文按短语匹配。暂不自动扩展同义词。</p>
+        </section>
+        <section aria-labelledby="exclusions-title">
+          <h2 id="exclusions-title">不想看到的内容</h2>
+          <p class="hint">排除项优先于兴趣匹配，仅在“今日推荐”隐藏，热门趋势仍可查看。</p>
+          <label for="excluded-languages">排除的语言</label>
+          <input id="excluded-languages" type="text" maxlength="1830" placeholder="例如 Java, PHP">
+          <label for="excluded-keywords">排除的关键词</label>
+          <textarea id="excluded-keywords" rows="2" maxlength="1830" placeholder="例如 blockchain, 区块链"></textarea>
+          <p class="hint">各列表用逗号、分号或换行分隔，最多 30 项，每项最多 60 字符。</p>
+        </section>
+        <section aria-labelledby="appearance-title">
+          <h2 id="appearance-title">外观</h2>
+          <label for="theme">主题</label>
+          <select id="theme"><option value="system">跟随系统</option><option value="light">亮色</option><option value="dark">暗色</option></select>
+          <p class="hint">主题与弹窗同步。数据每 24 小时自动更新，也可在弹窗中手动刷新。</p>
+        </section>
+        <div class="actions"><button type="submit" class="primary">保存设置</button><button id="reset" type="button">恢复默认</button><span id="status" role="status" aria-live="polite"></span></div>
+      </fieldset>
+    </form>
+    <p id="load-error" role="alert" hidden></p>
+    <footer>排序完全在本地完成 · 无需账号 · 不上传偏好</footer>
+  </main>
+</body>
+</html>
