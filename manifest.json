@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "GitHub Discover",
+  "version": "0.1.0",
+  "description": "在浏览器中发现 GitHub 每日趋势项目，支持本地缓存与离线浏览。",
+  "minimum_chrome_version": "116",
+  "permissions": ["storage", "alarms", "offscreen"],
+  "host_permissions": ["https://github.com/*", "https://api.github.com/*"],
+  "background": { "service_worker": "background/service-worker.js", "type": "module" },
+  "action": {
+    "default_title": "GitHub Discover · 发现开源项目",
+    "default_popup": "popup/popup.html",
+    "default_icon": { "16": "assets/icon-16.png", "32": "assets/icon-32.png", "48": "assets/icon-48.png", "128": "assets/icon-128.png" }
+  },
+  "icons": { "16": "assets/icon-16.png", "32": "assets/icon-32.png", "48": "assets/icon-48.png", "128": "assets/icon-128.png" },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; connect-src https://github.com https://api.github.com; img-src 'self' data:; frame-src 'none'"
+  }
+}

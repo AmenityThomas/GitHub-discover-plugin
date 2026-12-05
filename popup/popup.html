@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>GitHub Discover</title>
+  <link rel="stylesheet" href="popup.css">
+  <script type="module" src="popup.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <img src="../assets/icon-48.png" alt="" width="32" height="32">
+      <div><h1>GitHub <span>Discover</span></h1><p>每天，发现一点开源灵感。</p></div>
+    </div>
+    <button id="theme-toggle" class="icon-button" type="button" aria-label="切换到暗色主题" title="切换到暗色主题">
+      <svg class="moon-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.6.75a.75.75 0 0 1 .18.83A5.5 5.5 0 0 0 14.42 9a.75.75 0 0 1 .67 1.05A7.25 7.25 0 1 1 9.05.58a.75.75 0 0 1 .55.17ZM7.95 2a5.75 5.75 0 1 0 5.29 8.33A7 7 0 0 1 7.95 2Z"/></svg>
+      <svg class="sun-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM5.5 8a2.5 2.5 0 1 1 5 0 2.5 2.5 0 0 1-5 0ZM8 0a.75.75 0 0 1 .75.75v1.5a.75.75 0 0 1-1.5 0V.75A.75.75 0 0 1 8 0Zm0 13a.75.75 0 0 1 .75.75v1.5a.75.75 0 0 1-1.5 0v-1.5A.75.75 0 0 1 8 13ZM0 8a.75.75 0 0 1 .75-.75h1.5a.75.75 0 0 1 0 1.5H.75A.75.75 0 0 1 0 8Zm13 0a.75.75 0 0 1 .75-.75h1.5a.75.75 0 0 1 0 1.5h-1.5A.75.75 0 0 1 13 8ZM2.3 2.3a.75.75 0 0 1 1.06 0l1.06 1.06a.75.75 0 1 1-1.06 1.06L2.3 3.36a.75.75 0 0 1 0-1.06Zm9.28 9.28a.75.75 0 0 1 1.06 0l1.06 1.06a.75.75 0 1 1-1.06 1.06l-1.06-1.06a.75.75 0 0 1 0-1.06Zm2.12-9.28a.75.75 0 0 1 0 1.06l-1.06 1.06a.75.75 0 1 1-1.06-1.06l1.06-1.06a.75.75 0 0 1 1.06 0Zm-9.28 9.28a.75.75 0 0 1 0 1.06l-1.06 1.06a.75.75 0 1 1-1.06-1.06l1.06-1.06a.75.75 0 0 1 1.06 0Z"/></svg>
+    </button>
+  </header>
+
+  <div class="section-bar">
+    <h2><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.22 11.78a.75.75 0 0 1 0-1.06l4-4a.75.75 0 0 1 1.06 0L9 9.44 13.44 5H10.5a.75.75 0 0 1 0-1.5h4.75a.75.75 0 0 1 .75.75V9a.75.75 0 0 1-1.5 0V6.06l-4.97 4.97a.75.75 0 0 1-1.06 0L5.75 8.31l-3.47 3.47a.75.75 0 0 1-1.06 0Z"/></svg>热门趋势 <span id="repo-count" class="count">—</span></h2>
+    <span class="daily-label">每日更新</span>
+  </div>
+
+  <main>
+    <div class="list-toolbar">
+      <div><span id="source-label">GitHub 日榜</span><span class="source-detail" id="source-detail"> · 全部语言</span></div>
+      <button id="refresh" class="refresh-button" type="button">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.71 6.5a6.5 6.5 0 0 1 11.16-3.64l.88.89V1.75a.75.75 0 0 1 1.5 0v4a.75.75 0 0 1-.75.75h-4a.75.75 0 0 1 0-1.5h2.27l-.96-.99a5 5 0 0 0-8.58 2.8.75.75 0 0 1-1.52-.31ZM2.75 14.25a.75.75 0 0 1-1.5 0v-4a.75.75 0 0 1 .75-.75h4a.75.75 0 0 1 0 1.5H3.73l.96.99a5 5 0 0 0 8.58-2.8.75.75 0 0 1 1.52.31 6.5 6.5 0 0 1-11.16 3.64l-.88-.89v2Z"/></svg>
+        <span id="refresh-label">刷新</span>
+      </button>
+    </div>
+    <div id="scroll-region" class="scroll-region" tabindex="0" aria-label="项目列表">
+      <details id="notice" class="notice" hidden>
+        <summary><span class="notice-symbol" aria-hidden="true">i</span><span id="notice-summary" role="status"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.22 6.22a.75.75 0 0 1 1.06 0L8 8.94l2.72-2.72a.75.75 0 0 1 1.06 1.06l-3.25 3.25a.75.75 0 0 1-1.06 0L4.22 7.28a.75.75 0 0 1 0-1.06Z"/></svg></summary>
+        <p id="notice-detail"></p>
+      </details>
+      <div id="loading" class="loading" role="status">
+        <span class="spinner" aria-hidden="true"></span><p>正在获取今日趋势…</p><small>首次加载需要连接 GitHub</small>
+      </div>
+      <div id="empty" class="empty" hidden>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1ZM2.5 8a5.5 5.5 0 1 1 11 0 5.5 5.5 0 0 1-11 0Zm4.75-3a.75.75 0 0 1 1.5 0v3.25a.75.75 0 0 1-1.5 0V5ZM8 11a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z"/></svg>
+        <h3>暂时无法获取项目</h3><p>检查网络连接后，使用右上方的刷新按钮重试。</p>
+        <a href="https://github.com/trending?since=daily" target="_blank" rel="noopener noreferrer">前往 GitHub Trending <span aria-hidden="true">↗</span></a>
+      </div>
+      <ol id="repo-list" class="repo-list" aria-label="热门开源项目" hidden></ol>
+      <p id="list-end" class="list-end" hidden>已浏览全部项目 · 明天再来发现</p>
+    </div>
+  </main>
+
+  <footer>
+    <div class="data-status"><span id="status-dot" class="status-dot" aria-hidden="true"></span><span id="data-time" aria-live="polite">等待获取数据</span></div>
+    <a id="source-link" href="https://github.com/trending?since=daily" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a>
+  </footer>
+
+  <template id="repo-template">
+    <li class="repo-card">
+      <div class="card-heading"><h3><a class="repo-link" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2.5A2.5 2.5 0 0 1 4.5 0h8.75a.75.75 0 0 1 .75.75v12.5a.75.75 0 0 1-.75.75h-3.5a.75.75 0 0 1 0-1.5h2.75V10h-8a1 1 0 0 0-1 1v2.25a.75.75 0 0 1-1.5 0V2.5Zm10.5-1h-8a1 1 0 0 0-1 1v6.21a2.5 2.5 0 0 1 1-.21h8v-7ZM5 12.25a.25.25 0 0 1 .25-.25h2.5a.25.25 0 0 1 .25.25v3.5a.25.25 0 0 1-.4.2L6.5 15.13l-1.1.82a.25.25 0 0 1-.4-.2v-3.5Z"/></svg><span class="repo-name"></span></a></h3><span class="repo-rank"></span></div>
+      <p class="repo-description"></p>
+      <div class="card-meta"><span class="language"><i class="language-dot"></i><span class="language-name"></span></span><span class="stat stars"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Zm0 2.445L6.615 5.5a.75.75 0 0 1-.564.41l-3.097.45 2.24 2.184a.75.75 0 0 1 .216.664l-.528 3.084 2.769-1.456a.75.75 0 0 1 .698 0l2.77 1.456-.53-3.084a.75.75 0 0 1 .216-.664l2.24-2.183-3.096-.45a.75.75 0 0 1-.564-.41L8 2.694Z"/></svg><span></span></span><span class="stat forks"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 5.372v.878c0 .414.336.75.75.75h4.5a.75.75 0 0 0 .75-.75v-.878a2.25 2.25 0 1 1 1.5 0v.878a2.25 2.25 0 0 1-2.25 2.25h-1.5v2.128a2.251 2.251 0 1 1-1.5 0V8.5h-1.5A2.25 2.25 0 0 1 3.5 6.25v-.878a2.25 2.25 0 1 1 1.5 0ZM5 3.25a.75.75 0 1 0-1.5 0 .75.75 0 0 0 1.5 0Zm6.75.75a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm-3 8.75a.75.75 0 1 0-1.5 0 .75.75 0 0 0 1.5 0Z"/></svg><span></span></span><span class="today-stars"></span></div>
+    </li>
+  </template>
+</body>
+</html>
