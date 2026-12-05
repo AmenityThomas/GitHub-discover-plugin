@@ -1,4 +1,6 @@
 import { CACHE_KEY, ATTEMPT_KEY, THEME_KEY, TRENDING_URL, formatCount, truncate } from '../shared/model.js';
+import { describeDiagnostic } from '../shared/diagnostics.js';
+import { APPEARANCE_KEY, applyAppearance } from '../shared/appearance.js';
 import { PREFERENCES_KEY, normalizePreferences, hasPreferences } from '../shared/preferences.js';
 import { rankRepositories } from '../shared/recommendation.js';
 import { INTERESTS, ONBOARDING_KEY, PREFERENCES_LOCK, normalizeOnboarding, shouldOnboard, initializeInterests } from '../shared/interests.js';
@@ -322,6 +324,10 @@ function render() {
     ? `https://github.com/search?${new URLSearchParams({ q: `created:>=${since} stars:>0 archived:false fork:false`, type: 'repositories', s: 'stars', o: 'desc' })}`
     : TRENDING_URL;
   const notes = [noticeOverride, !favorites && state?.error, !favorites && fallback ? cache.sourceNote : ''].filter(Boolean);
+  if (!favorites && fallback) {
+    notes.push(`上次获取（${new Date(cache.fetchedAt).toLocaleString('zh-CN')}）：${describeDiagnostic(cache.diagnostic)}`,
+      '降级结果缓存 1 小时，之后在打开扩展或后台检查时重试日榜；也可在冷却结束后点击刷新。');
+  }
   if (!favorites && state?.stale && cache && !state?.error) notes.push(busy ? '缓存已过期，正在获取最新项目。' : '当前显示上次缓存，等待刷新。');
   $('#notice-detail').textContent = notes.join(' ');
   const summary = noticeOverride ? '遇到一点问题，查看详情'
@@ -385,6 +391,7 @@ async function start() {
     if (!globalThis.chrome?.runtime?.id) throw new Error('请先在 Chrome 扩展管理页加载本项目，再点击扩展图标打开。');
     const stored = await chrome.storage.local.get(null);
     const theme = stored[THEME_KEY];
+    applyAppearance(stored[APPEARANCE_KEY]);
     preferences = normalizePreferences(stored[PREFERENCES_KEY]);
     feedbackStore = Object.fromEntries(Object.entries(stored).filter(([key]) => key.startsWith(FEEDBACK_PREFIX)));
     favoritesStore = Object.fromEntries(Object.entries(stored).filter(([key]) => key.startsWith(FAVORITES_PREFIX)));
@@ -411,6 +418,7 @@ async function start() {
     updateView();
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== 'local') return;
+      if (changes[APPEARANCE_KEY]) applyAppearance(changes[APPEARANCE_KEY].newValue);
       if (changes[THEME_KEY]) {
         const theme = changes[THEME_KEY].newValue;
         selectedTheme = ['light', 'dark'].includes(theme) ? theme : null;

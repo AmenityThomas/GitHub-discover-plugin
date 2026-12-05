@@ -1,0 +1,85 @@
+/* Optional web interpretation of Apple HIG. Original GitHub styling is untouched.
+   Design guidance: dickwu/apple-design-skill (MIT); see README attribution.
+   Opaque surfaces keep text stable under reduced-transparency preferences. */
+:root[data-appearance="apple"] {
+  --canvas: #f5f5f7; --bg: #ffffff; --text: #1d1d1f; --muted: #626269;
+  --link: #0066cc; --border: #d2d2d7; --subtle: #e8e8ed;
+  --hover: #ededf2; --card-hover: #a0a0a8;
+  --info-bg: #edf4ff; --info-text: #275487; --info-border: #c3d6ef;
+  --surface-shadow: 0 2px 8px #1d1d1f08, 0 10px 28px #1d1d1f04;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+:root[data-appearance="apple"][data-theme="dark"] {
+  --canvas: #18181a; --bg: #242426; --text: #f5f5f7; --muted: #aeaeb5;
+  --link: #80baff; --border: #48484d; --subtle: #343438;
+  --hover: #303034; --card-hover: #73737c;
+  --info-bg: #203047; --info-text: #b6d3f9; --info-border: #425c7e;
+  --surface-shadow: 0 2px 12px #00000020;
+}
+[data-appearance="apple"] :where(button, select) { min-height: 28px; }
+[data-appearance="apple"] button:active:not(:disabled) { filter: brightness(.92); }
+[data-appearance="apple"] :where(button, a, summary, input, textarea, select):focus-visible {
+  outline: 3px solid var(--link); outline-offset: 3px;
+}
+
+/* Popup: compact reading surface, with a quiet segmented navigation bar. */
+[data-appearance="apple"] .popup-surface { font-size: 13px; }
+[data-appearance="apple"] .app-header { background: var(--canvas); border-bottom: 0; padding-bottom: 12px; }
+[data-appearance="apple"] .brand img { border-radius: 12px; }
+[data-appearance="apple"] .brand h1 { font-size: 18px; letter-spacing: -.5px; }
+[data-appearance="apple"] .section-bar { padding-top: 10px; }
+[data-appearance="apple"] .section-bar h2 { font-size: 22px; letter-spacing: -.6px; }
+[data-appearance="apple"] .section-bar h2 > svg { display: none; }
+[data-appearance="apple"] .count { border-radius: 12px; }
+[data-appearance="apple"] .view-tabs { gap: 3px; margin: 12px 20px 8px; padding: 3px; border: 1px solid var(--border); border-radius: 11px; background: var(--subtle); }
+[data-appearance="apple"] .view-tabs button { flex: 1; min-width: 0; min-height: 30px; padding: 6px 4px; border: 1px solid transparent; border-radius: 8px; font-size: 12px; }
+[data-appearance="apple"] .view-tabs button[aria-selected="true"] { background: var(--bg); color: var(--text); border-color: var(--border); box-shadow: 0 1px 3px #00000010; }
+[data-appearance="apple"] .view-tabs button:hover:not([aria-selected="true"]) { color: var(--text); background: var(--hover); }
+[data-appearance="apple"] .list-toolbar { padding-top: 7px; }
+[data-appearance="apple"] .repo-card { padding: 16px; border-radius: 16px; box-shadow: var(--surface-shadow); margin-bottom: 12px; }
+[data-appearance="apple"] .card-heading h3 { font-size: 16px; line-height: 22px; }
+[data-appearance="apple"] .repo-link { color: var(--text); }
+[data-appearance="apple"] .repo-link:hover { color: var(--link); }
+[data-appearance="apple"] .repo-link > svg { color: var(--link); border: 0; border-radius: 9px; width: 32px; height: 36px; padding: 8px; }
+[data-appearance="apple"] .repo-description { font-size: 13px; line-height: 1.65; color: var(--text); }
+[data-appearance="apple"] :where(.repo-owner, .card-meta, .list-toolbar, .settings-button, .hide-repo, .favorite-repo) { font-size: 12px; }
+[data-appearance="apple"] :where(.repo-rank, .match-reason, .today-stars, .snapshot-time, .list-end, footer) { font-size: 11px; }
+[data-appearance="apple"] :where(.settings-button, .refresh-button, .hide-repo, .favorite-repo) { border-radius: 8px; }
+[data-appearance="apple"] .favorite-repo { color: var(--link); background: var(--info-bg); border-color: var(--info-border); }
+[data-appearance="apple"] .favorite-repo[aria-pressed="true"] { border-color: var(--link); }
+[data-appearance="apple"] :where(.onboarding, .notice) { border-radius: 14px; }
+[data-appearance="apple"] #complete-onboarding:not(:disabled) { background: #0066cc; border-color: #0066cc; }
+[data-appearance="apple"] .popup-surface footer { background: var(--canvas); }
+
+/* Options: grouped settings; native select/input semantics remain intact. */
+[data-appearance="apple"] .options-surface main { max-width: 850px; }
+[data-appearance="apple"] .options-surface header img { border-radius: 12px; }
+[data-appearance="apple"] .options-surface h1 { letter-spacing: -.6px; }
+[data-appearance="apple"] .options-surface section { border-radius: 18px; box-shadow: var(--surface-shadow); padding: 26px; margin-bottom: 20px; }
+[data-appearance="apple"] .options-surface :where(input, select, textarea, button, .language-choice) { border-radius: 9px; }
+[data-appearance="apple"] .options-surface .language-choice { background: var(--canvas); min-height: 42px; }
+[data-appearance="apple"] .options-surface .primary { background: #0066cc; color: #fff; border-color: #0066cc; padding-inline: 22px; }
+[data-appearance="apple"] .options-surface :where(#appearance, #theme) { min-width: 180px; }
+[data-appearance="apple"] .options-surface .hint { line-height: 1.8; }
+
+@media (max-height: 400px) {
+  [data-appearance="apple"] .section-bar { padding-top: 8px; }
+  [data-appearance="apple"] .section-bar h2 { font-size: 18px; }
+  [data-appearance="apple"] .view-tabs { margin: 4px 16px; padding: 2px; }
+  [data-appearance="apple"] .view-tabs button { min-height: 28px; padding: 4px; }
+  [data-appearance="apple"] .list-toolbar { padding-top: 4px; }
+}
+@media (max-width: 650px) {
+  [data-appearance="apple"] .options-surface section { padding: 16px; border-radius: 14px; }
+}
+@media (prefers-contrast: more) {
+  :root[data-appearance="apple"] { --border: #626269; --muted: #424247; --surface-shadow: none; }
+  :root[data-appearance="apple"][data-theme="dark"] { --border: #aeaeb5; --muted: #dedee3; }
+}
+@media (forced-colors: active) {
+  [data-appearance="apple"] .view-tabs button[aria-selected="true"] { border: 2px solid Highlight; }
+  [data-appearance="apple"] .favorite-repo[aria-pressed="true"] { border: 2px solid Highlight; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-appearance="apple"] *, [data-appearance="apple"] *::before, [data-appearance="apple"] *::after { animation: none !important; transition: none !important; }
+}

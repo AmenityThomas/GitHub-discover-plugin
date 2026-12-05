@@ -1,4 +1,5 @@
 import { LANGUAGE_COLORS, THEME_KEY } from '../shared/model.js';
+import { APPEARANCE_KEY, normalizeAppearance, applyAppearance } from '../shared/appearance.js';
 import { PREFERENCES_KEY, MAX_TERMS, MAX_TERM_LENGTH, normalizePreferences, parseTerms } from '../shared/preferences.js';
 import { INTERESTS, PREFERENCES_LOCK, ONBOARDING_KEY, normalizeOnboarding } from '../shared/interests.js';
 import { FEEDBACK_PREFIX, feedbackKey, readFeedback } from '../shared/feedback.js';
@@ -6,6 +7,7 @@ import { FEEDBACK_PREFIX, feedbackKey, readFeedback } from '../shared/feedback.j
 const $ = selector => document.querySelector(selector);
 const systemTheme = matchMedia('(prefers-color-scheme: dark)');
 let selectedTheme = 'system';
+let selectedAppearance = 'github';
 let dirty = false;
 let saving = false;
 function applyTheme() {
@@ -19,7 +21,7 @@ function status(text, error = false) {
   $('#status').dataset.error = String(error);
 }
 
-function populate(value, theme) {
+function populate(value, theme, appearance) {
   const preferences = normalizePreferences(value);
   // 内置语言与用户自定义语言按同一小写键合并，防止 Python/python 重复出现。
   const languages = [...new Map([...Object.keys(LANGUAGE_COLORS), ...preferences.languages]
@@ -52,6 +54,9 @@ function populate(value, theme) {
   $('#excluded-keywords').value = preferences.excludedKeywords.join(', ');
   selectedTheme = ['dark', 'light'].includes(theme) ? theme : 'system';
   $('#theme').value = selectedTheme;
+  selectedAppearance = normalizeAppearance(appearance);
+  $('#appearance').value = selectedAppearance;
+  applyAppearance(selectedAppearance);
   applyTheme();
   dirty = false;
 }
@@ -67,6 +72,12 @@ function readTerms(selector, name) {
 
 $('#preferences-form').addEventListener('input', () => { dirty = true; status('有未保存的更改'); });
 $('#theme').addEventListener('change', () => { selectedTheme = $('#theme').value; applyTheme(); });
+$('#appearance').addEventListener('change', () => {
+  selectedAppearance = normalizeAppearance($('#appearance').value);
+  applyAppearance(selectedAppearance);
+  dirty = true;
+  status('正在预览外观，保存后同步到弹窗。');
+});
 $('#reset').addEventListener('click', () => {
   populate(null, 'system');
   dirty = true;
@@ -93,14 +104,14 @@ $('#preferences-form').addEventListener('submit', async event => {
     });
     saving = true;
     $('#form-fields').disabled = true;
-    // 偏好与主题一起写入；只有保存成功才重建表单并清除未保存状态。
+    // 偏好、主题与风格一起写入；只有保存成功才重建表单并清除未保存状态。
     await navigator.locks.request(PREFERENCES_LOCK, async () => {
       const stored = await chrome.storage.local.get(ONBOARDING_KEY);
       // 主动保存设置（包括空偏好）也视为已有用户，不再弹首次引导。
-      await chrome.storage.local.set({ [PREFERENCES_KEY]: preferences, [THEME_KEY]: selectedTheme,
+      await chrome.storage.local.set({ [PREFERENCES_KEY]: preferences, [THEME_KEY]: selectedTheme, [APPEARANCE_KEY]: selectedAppearance,
         ...(!normalizeOnboarding(stored[ONBOARDING_KEY]) ? { [ONBOARDING_KEY]: { version: 1, status: 'existing', interests: [] } } : {}) });
     });
-    populate(preferences, selectedTheme);
+    populate(preferences, selectedTheme, selectedAppearance);
     status('设置已保存，今日推荐已更新。');
   } catch (error) { status(`保存失败：${error.message}`, true); }
   finally { saving = false; $('#form-fields').disabled = false; }
@@ -108,20 +119,20 @@ $('#preferences-form').addEventListener('submit', async event => {
 
 async function start() {
   try {
-    const stored = await chrome.storage.local.get([PREFERENCES_KEY, THEME_KEY]);
-    populate(stored[PREFERENCES_KEY], stored[THEME_KEY]);
+    const stored = await chrome.storage.local.get([PREFERENCES_KEY, THEME_KEY, APPEARANCE_KEY]);
+    populate(stored[PREFERENCES_KEY], stored[THEME_KEY], stored[APPEARANCE_KEY]);
     $('#form-fields').disabled = false;
     chrome.storage.onChanged.addListener((changes, area) => {
-      if (area !== 'local' || saving || (!changes[PREFERENCES_KEY] && !changes[THEME_KEY])) return;
+      if (area !== 'local' || saving || (!changes[PREFERENCES_KEY] && !changes[THEME_KEY] && !changes[APPEARANCE_KEY])) return;
       if (dirty) { status('其他窗口更改了设置；保存将使用当前表单，重新加载可读取最新设置。'); return; }
       syncStoredPreferences().catch(() => status('无法同步设置，请重新加载页面。', true));
     });
   } catch { $('#load-error').hidden = false; $('#load-error').textContent = '无法读取本地设置，请重新加载此扩展页面。'; }
 }
 async function syncStoredPreferences() {
-  const stored = await chrome.storage.local.get([PREFERENCES_KEY, THEME_KEY]);
+  const stored = await chrome.storage.local.get([PREFERENCES_KEY, THEME_KEY, APPEARANCE_KEY]);
   // 等待存储返回时用户可能已开始编辑，再检查一次，避免覆盖刚输入的内容。
-  if (!dirty && !saving) populate(stored[PREFERENCES_KEY], stored[THEME_KEY]);
+  if (!dirty && !saving) populate(stored[PREFERENCES_KEY], stored[THEME_KEY], stored[APPEARANCE_KEY]);
 }
 addEventListener('beforeunload', event => { if (dirty) { event.preventDefault(); event.returnValue = ''; } });
 start();

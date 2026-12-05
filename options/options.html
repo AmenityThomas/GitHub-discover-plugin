@@ -6,9 +6,10 @@
   <meta name="color-scheme" content="light dark">
   <title>偏好设置 · GitHub Discover</title>
   <link rel="stylesheet" href="options.css">
+  <link rel="stylesheet" href="../shared/apple-appearance.css">
   <script type="module" src="options.js"></script>
 </head>
-<body>
+<body class="options-surface">
   <main>
     <header><img src="../assets/icon-48.png" width="40" height="40" alt=""><div><p>GitHub Discover</p><h1>发现你感兴趣的开源项目</h1></div></header>
     <p class="intro">偏好仅保存在这台设备。“今日推荐”会对每日最多 20 个项目重新排序；“热门趋势”始终保留来源顺序。</p>
@@ -47,9 +48,12 @@
         </section>
         <section aria-labelledby="appearance-title">
           <h2 id="appearance-title">外观</h2>
+          <label for="appearance">界面风格</label>
+          <select id="appearance" aria-describedby="appearance-hint"><option value="github">GitHub 经典</option><option value="apple">Apple 简约</option></select>
+          <p id="appearance-hint" class="hint">Apple 简约采用圆角分组、分段导航与清晰排版。选择后可预览，保存后应用到弹窗。</p>
           <label for="theme">主题</label>
           <select id="theme"><option value="system">跟随系统</option><option value="light">亮色</option><option value="dark">暗色</option></select>
-          <p class="hint">主题与弹窗同步。数据每 24 小时自动更新，也可在弹窗中手动刷新。</p>
+          <p class="hint">两种风格均支持亮暗主题。日榜缓存 24 小时；降级结果 1 小时后重试，也可在弹窗中手动刷新。</p>
         </section>
         <div class="actions"><button type="submit" class="primary">保存设置</button><button id="reset" type="button">恢复默认</button><span id="status" role="status" aria-live="polite"></span></div>
       </fieldset>

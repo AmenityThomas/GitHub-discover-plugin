@@ -1,5 +1,9 @@
+import { normalizeDiagnostic } from './diagnostics.js';
+
 export const LIMIT = 20;
 export const TTL = 24 * 60 * 60 * 1000;
+// 缩短降级结果的重试间隔，不删除过期数据；离线时仍由缓存层保留旧快照。
+export const FALLBACK_TTL = 60 * 60 * 1000;
 export const CACHE_KEY = 'discover.cache.v1';
 export const ATTEMPT_KEY = 'discover.attempt.v1';
 export const THEME_KEY = 'discover.theme';
@@ -74,9 +78,15 @@ export function validateCache(value) {
   if (!value || value.version !== 1 || !['trending', 'search'].includes(value.source)
       || !Number.isFinite(value.fetchedAt) || value.fetchedAt <= 0) return null;
   const repos = normalizeRepos(value.repos);
-  return repos.length ? { ...value, repos } : null;
+  // 白名单重建兼容 v1 旧缓存；恢复日榜后不再携带搜索降级的历史诊断。
+  return repos.length ? {
+    version: 1, source: value.source, fetchedAt: value.fetchedAt, repos,
+    sourceNote: typeof value.sourceNote === 'string' ? value.sourceNote.slice(0, 500) : '',
+    ...(value.source === 'search' ? { diagnostic: normalizeDiagnostic(value.diagnostic) } : {})
+  } : null;
 }
 
 export function isFresh(cache, now = Date.now()) {
-  return Boolean(cache && now >= cache.fetchedAt && now - cache.fetchedAt < TTL);
+  return Boolean(cache && now >= cache.fetchedAt
+    && now - cache.fetchedAt < (cache.source === 'search' ? FALLBACK_TTL : TTL));
 }

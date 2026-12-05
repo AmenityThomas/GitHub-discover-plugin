@@ -1,4 +1,5 @@
 import { normalizeRepos, normalizeText, parseCount } from './model.js';
+import { SourceError } from './diagnostics.js';
 
 // 在 offscreen 文档中运行；远程 HTML 仅解析为独立 DOM，不插入页面或执行脚本。
 export function parseTrending(html) {
@@ -30,6 +31,6 @@ export function parseTrending(html) {
   }
   const normalized = normalizeRepos(repos);
   // 页面改版或返回非日榜内容时显式失败，由调用方切换官方 API。
-  if (!normalized.length) throw new Error('GitHub Trending 页面没有可识别的项目。');
+  if (!normalized.length) throw new SourceError('parse', 'empty');
   return normalized;
 }

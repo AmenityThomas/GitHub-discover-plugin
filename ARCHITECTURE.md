@@ -1,4 +1,4 @@
-# GitHub Discover · Part 4 架构
+# GitHub Discover · Part 5 架构
 
 ## 运行方式
 
@@ -8,9 +8,12 @@
 
 | 模块 | 职责 |
 | --- | --- |
-| `background/service-worker.js` | 安装/启动、定时检查、消息分发，创建并关闭 offscreen 文档 |
+| `background/service-worker.js` | 安装/启动、定时检查、消息分发，委托 offscreen 解析器管理文档 |
+| `background/parse-in-offscreen.js` | 创建/复用隐藏文档，解析消息 10 秒超时，用后关闭，分层错误 |
+| `shared/diagnostics.js` | 白名单阶段/错误码与安全提示，不存原始异常、HTML 或跳转 URL |
+| `shared/appearance.js` / `shared/apple-appearance.css` | 外观键与可选 Apple 亮暗样式 |
 | `background/github.js` | GitHub 请求、超时、HTTP 错误处理、日榜到官方搜索的降级 |
-| `background/cache.js` | 24 小时 TTL、并发合并、刷新冷却、失败保留缓存 |
+| `background/cache.js` | 日榜 24h / 降级 1h TTL、并发合并、刷新冷却、失败保留缓存 |
 | `background/offscreen.html/js` | 为 Service Worker 提供 DOMParser 环境，仅返回提取后的 JSON |
 | `shared/trending-parser.js` | 按 `article.Box-row` 提取链接、描述、语言与各类计数 |
 | `shared/model.js` | 规范化仓库、限制条数、安全链接、计数格式与缓存校验 |
@@ -62,7 +65,7 @@ Options 表单 → 校验 → chrome.storage.local: discover.preferences.v1
 
 偏好存储与趋势缓存分离，修改偏好不联网、不改缓存 TTL。推荐得分为语言匹配 `10 × 权重（1–5）` + 每个关键词命中 `5` 分。关键词搜索仓库名和完整描述，英文词边界、中文短语匹配、忽略大小写、先转义正则特殊字符；不扩展同义词，不获取 topics。排除先于评分，同分按原始索引稳定排序，零分仍显示。
 
-Options 属于受信任扩展页面，直接读写限定的偏好/主题键，不需要新增后台消息权限。后台入口仍只允许 Popup；没有新增 Content Script 或网络权限。保存失败保留输入，恢复默认需保存，其他窗口更改时不覆盖当前未保存表单。主题共用原键，支持 `light` / `dark` / `system`，缺省跟随系统。
+Options 属于受信任扩展页面，直接读写限定的偏好/主题/外观键，不需要新增后台消息权限。后台入口仍只允许 Popup；没有新增 Content Script 或网络权限。保存失败保留输入，恢复默认需保存，其他窗口更改时不覆盖当前未保存表单。主题共用原键，支持 `light` / `dark` / `system`，缺省跟随系统。
 
 ## 消息约定
 
@@ -70,7 +73,7 @@ Options 属于受信任扩展页面，直接读写限定的偏好/主题键，�
 | --- | --- | --- |
 | `{ target: 'background', type: 'GET_STATE' }` | Service Worker | 缓存、过期状态、错误、冷却时间、是否刷新中 |
 | `{ target: 'background', type: 'REFRESH', force }` | Service Worker | 刷新完成或冷却中的相同状态；`force` 跳过 TTL，但不绕过节流 |
-| `{ target: 'offscreen', type: 'PARSE_TRENDING', html }` | offscreen 文档 | 规范化的仓库列表或解析错误 |
+| `{ target: 'offscreen', type: 'PARSE_TRENDING', html }` | offscreen 文档 | 规范化的仓库列表或白名单 diagnostic |
 
 消息检查发送者扩展 ID，后台入口仅允许 Popup。没有对外消息接口。网络 URL 固定，不接受来自网页或消息的任意抓取 URL。
 
@@ -83,6 +86,7 @@ Options 属于受信任扩展页面，直接读写限定的偏好/主题键，�
   version: 1,
   source: 'trending', // 或 'search'
   sourceNote: '',
+  // 搜索降级时可含 diagnostic: { stage: 'request', code: 'http', status: 503 }
   fetchedAt: 1700000000000, // 示例：成功取得数据的时间戳
   repos: [{
     fullName: 'owner/repository',
@@ -172,9 +176,11 @@ Trending 没有官方仓库 ID，选择不额外发请求，沿用不区分大�
 
 - 日榜页面变更、空数据或请求失败：改用官方搜索，保留明确的不同数据口径。
 - 两个来源都失败：不覆盖上次成功缓存，返回错误提示并保留原数据时间。
-- 冷却：成功后 60 秒；失败后 5 分钟。自动检查实际只在 TTL 过期时抓取。
+- 冷却：成功后 60 秒；失败后 5 分钟。自动检查实际只在对应来源的 TTL 过期时抓取，日榜 24h、搜索降级 1h；旧缓存仍保留到成功替换。
 - 每个请求超时 18 秒；日榜失败后搜索可能再花费 18 秒。
 - Service Worker 是可暂停的，小时 alarm 只做机会性检查，不承诺浏览器休眠时准点执行。
+- 日榜先校验 HTTP 状态、最终 origin/path/since=daily、Content-Type，再校验 HTML 大小（最多 5,000,000 字符）与 DOM 结果；失败时以白名单阶段/代码形成诊断，搜索成功也保留。
+- offscreen 消息最多等待 10 秒，超时/断开/无效回复可降级；解析后关闭，关闭失败不抹掉成功结果。create/getContexts 失败单独标记。
 - 原始 HTML 仅在隐藏文档中解析，解析后关闭该文档；不执行远程脚本，不加载远程样式。
 - 更新源码后若 Chrome 尚未重载 Manifest，原生设置入口可能失败；Popup 会改用 `chrome.tabs.create` 打开固定内部 Options URL，无需新增权限。两种方式均失败时提示到 `chrome://extensions` 重新加载；无需卸载或清除数据。
 
@@ -189,3 +195,33 @@ Trending 没有官方仓库 ID，选择不额外发请求，沿用不区分大�
 `fitPopupHeight()` 在初始布局及 resize 时适配实际可用高度，忽略过小的临时视口。顶部和底部不滚动；卡片与可展开提示共用一个滚动区域。修改后必须验证实际工具栏 Popup，不能只在固定视口的普通标签页中预览。
 
 可用高度 ≤400px 时隐藏品牌头部并缩小顶部间距，保留 Tabs、设置入口和底栏，为卡片滚动区域留出空间；不改变根节点尺寸计算。
+
+## 可选外观
+
+`discover.appearance.v1` 保存 `github`（默认）或 `apple`；缺失、无效值回退 GitHub。与 `discover.theme` 的 system/light/dark 正交。Options 预览只改本页，保存时与偏好/主题同次写入，失败保留表单；未保存表单不被其他窗口覆盖。Popup 订阅此键并只更新根节点 `data-appearance`，不重建卡片、不刷新数据。
+
+样式统一在 `shared/apple-appearance.css` 中，以 `data-appearance=apple` 限定；原 GitHub 样式及宽度/高度算法保持。系统字体、不透明内容卡、语义色变量、可见焦点、减少动画/提高对比度适配；风格参考来源和许可见 README。
+
+### Apple 风格设计依据与验证
+
+本产品是供开发者快速浏览开源项目的桌面扩展；采用 Apple 的可读性与分组原则，仍遵循浏览器交互，不仿造 macOS 窗口控件。保持 GitHub 的仓库名、语言点、Star/Fork 和来源排名这一信息结构。标志性变化是紧凑的分段导航与不透明圆角项目卡，减少装饰，突出项目内容。
+
+常规布局：品牌 → 标题/设置 → 三 Tab → 来源/刷新 → 可滚动项目卡 → 数据时间。短屏布局隐藏品牌、收紧间距，保留同样的操作与滚动内容；Options 窄屏将语言表格转为单列。无新增转场动画。
+
+| 语义 | 亮色 | 暗色 | 对卡片背景的对比度（亮/暗） |
+| --- | --- | --- | --- |
+| 页面 / 卡片 | #f5f5f7 / #ffffff | #18181a / #242426 | — |
+| 正文 | #1d1d1f | #f5f5f7 | 16.83 / 14.23 |
+| 次级文字 | #626269 | #aeaeb5 | 6.05 / 7.03 |
+| 链接 | #0066cc | #80baff | 5.57 / 7.66 |
+
+对比度按 WCAG 相对亮度计算，正文/次级文字/链接在页面背景上也均 ≥4.5:1。数值是本次 Web 配色，不声称是 Apple 系统颜色 API。正文 13px、项目标题 16px、页标题 22px，使用系统字体，不加载远程字体。
+
+读取的技能参考：
+- `accessibility.md › Vision / Mobility`：“Strive to meet color contrast minimum standards.” 与桌面 28×28pt 默认控件参考，转为本项目至少 28px 高的主要按钮。
+- `layout.md › Visual hierarchy`：“Group related items to clearly express related information or functions.” 应用于项目卡与设置分组。
+- `typography.md › Conveying hierarchy`：“Minimize the number of typefaces you use, even in a highly customized interface.” 保留单一系统字体栈。
+- `segmented-controls.md › Best practices`：“In general, keep segment size consistent.” 三个导航标签等宽，继续使用原有 ARIA tab 语义与方向键操作。
+- `color.md › Best practices`：“Make sure all your app’s colors work well in light, dark, and increased contrast contexts.” 使用语义 CSS 变量、亮暗/提高对比度规则。
+
+技能来源见 README。用户要求亮暗主题切换优先于原生 Apple 应用通常不单独提供主题开关的建议。屏幕阅读器软件与 macOS 真机尚未实测；已检查 ARIA、键盘焦点、175% 缩放、375px 设置页和两种主题的实际截图。

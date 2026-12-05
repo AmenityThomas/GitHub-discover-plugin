@@ -1,30 +1,9 @@
 import { fetchProjects } from './github.js';
 import { createRepositoryStore } from './cache.js';
+import { createOffscreenParser } from './parse-in-offscreen.js';
 
 const ALARM_NAME = 'discover-refresh';
-let creatingOffscreen = null;
-
-async function parseInOffscreen(html) {
-  // MV3 Worker 没有 DOMParser；只在解析期间创建隐藏文档，用完即关闭。
-  const url = chrome.runtime.getURL('background/offscreen.html');
-  const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'], documentUrls: [url] });
-  if (!contexts.length) {
-    if (!creatingOffscreen) {
-      creatingOffscreen = chrome.offscreen.createDocument({
-        url: 'background/offscreen.html', reasons: ['DOM_PARSER'],
-        justification: 'Parse GitHub Trending HTML into repository data without executing remote scripts.'
-      }).finally(() => { creatingOffscreen = null; });
-    }
-    await creatingOffscreen;
-  }
-  try {
-    const response = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'PARSE_TRENDING', html });
-    if (!response?.ok) throw new Error(response?.error || '趋势页面解析失败。');
-    return response.repos;
-  } finally {
-    await chrome.offscreen.closeDocument().catch(() => {});
-  }
-}
+const parseInOffscreen = createOffscreenParser();
 
 const store = createRepositoryStore({
   storage: chrome.storage.local,
@@ -33,7 +12,7 @@ const store = createRepositoryStore({
 
 async function ensureAlarm() {
   if (!await chrome.alarms.get(ALARM_NAME)) {
-    // 每小时检查一次；是否真正联网由 24 小时 TTL 和冷却状态决定。
+    // 每小时检查一次；是否联网由来源 TTL（日榜 24h、降级 1h）和冷却状态决定。
     await chrome.alarms.create(ALARM_NAME, { delayInMinutes: 60, periodInMinutes: 60 });
   }
 }

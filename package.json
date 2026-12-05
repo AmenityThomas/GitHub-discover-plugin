@@ -1,10 +1,16 @@
 {
   "name": "github-discover",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "MIT",
   "private": true,
   "type": "module",
   "description": "Zero-build Manifest V3 GitHub trending extension",
-  "scripts": { "test": "node --test tests/*.test.js", "check": "node scripts/check.mjs" },
-  "engines": { "node": ">=20" }
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "check": "node scripts/check.mjs",
+    "test:dom": "node scripts/test-dom.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
 }

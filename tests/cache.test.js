@@ -81,3 +81,40 @@ test('malformed network results cannot overwrite good cached data', async () => 
   assert.deepEqual(failed.cache, original.cache);
   assert.match(failed.error, /不完整/);
 });
+
+// Search fallback is usable, but should not prevent recovery for a whole day.
+test('fallback expires after one hour, respects cooldown, and recovers without changing favorites', async () => {
+  let recovered = false;
+  const env = setup(async () => recovered ? result : { ...result, source: 'search', sourceNote: 'fallback', diagnostic: { stage: 'request', code: 'network' } });
+  const original = await env.store.refresh();
+  env.values['discover.favorite.v1:owner/project'] = { snapshotAt: original.cache.fetchedAt, repo: original.cache.repos[0] };
+  const favorite = structuredClone(env.values['discover.favorite.v1:owner/project']);
+  await env.store.refresh();
+  assert.equal(env.calls, 1);
+  env.advance(60 * 60_000 - 1);
+  await env.store.refresh();
+  assert.equal(env.calls, 1);
+  recovered = true;
+  env.advance(1);
+  const next = await env.store.refresh();
+  assert.equal(next.cache.source, 'trending');
+  assert.equal(next.cache.diagnostic, undefined);
+  assert.equal(next.cache.sourceNote, '');
+  assert.deepEqual(env.values['discover.favorite.v1:owner/project'], favorite);
+});
+
+test('manual recovery from legacy fallback clears old warning; total outage retains diagnostic and timestamp', async () => {
+  let offline = false;
+  const env = setup(async () => { if (offline) throw new Error('both unavailable'); return result; });
+  env.values[CACHE_KEY] = { version: 1, source: 'search', sourceNote: 'old fallback', fetchedAt: 1_000_000, repos: result.repos };
+  const legacy = (await env.store.read()).cache;
+  offline = true;
+  const failed = await env.store.refresh(true);
+  assert.deepEqual(failed.cache, legacy);
+  env.advance(ERROR_RETRY_DELAY);
+  offline = false;
+  const next = await env.store.refresh(true);
+  assert.equal(next.cache.source, 'trending');
+  assert.equal(next.cache.sourceNote, '');
+  assert.equal(next.cache.diagnostic, undefined);
+});
